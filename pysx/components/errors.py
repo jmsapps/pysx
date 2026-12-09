@@ -70,12 +70,16 @@ class FailureCapture:
 failure_context: ContextVar[FailureCapture | None] = ContextVar("pysx_failure_owner", default=None)
 
 
+HINT = "Reproduce locally with pysx --dev to see the traceback."
+
+
 def report_error(info: ErrorInfo, error: Exception, *, development: bool = False) -> None:
     """Log safe correlation data, with source tracebacks only in development."""
     logging.getLogger("pysx.errors").error(
-        "application failure %s (%s)",
+        "application failure %s (%s)%s",
         info.id,
         info.phase,
+        "" if development else f" {HINT}",
         extra={
             "request_id": request.request_id
             if (request := request_context.get()) is not None

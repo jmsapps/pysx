@@ -507,7 +507,12 @@ class Application:
             browser = browser_id(context) or secrets.token_urlsafe(32)
 
             try:
-                result = self.runtime.render(context, browser, client_path=prefix + "/client.js")
+                result = self.runtime.render(
+                    context,
+                    browser,
+                    client_path=prefix + "/client.js",
+                    icon_path=prefix + "/favicon.ico" if "/favicon.ico" in self.assets else None,
+                )
             except Exception as error:
                 report_error(ErrorInfo(None, "render"), error, development=self.config.development)
 

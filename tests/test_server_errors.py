@@ -12,6 +12,7 @@ from websockets.asyncio.client import connect
 
 from examples.todos import app as todos_app
 from pysx import native, signal
+from pysx.components.errors import HINT, ErrorInfo, report_error
 from pysx.hosting.server import Session
 from pysx.rendering.tree import apply, snapshot
 from pysx.runtime.forms import PayloadError
@@ -267,3 +268,23 @@ def test_local_failure_stale_handler_still_applies_binding_edits() -> None:
         assert unknown["ops"] == []
     finally:
         session.dispose()
+
+
+@pytest.mark.parametrize("development", [False, True])
+def test_render_failure_log_hint_without_production_exception_data(
+    development: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A production render failure says how to obtain the cause; development is unchanged."""
+    info = ErrorInfo(None, "render")
+
+    with caplog.at_level("ERROR", logger="pysx.errors"):
+        report_error(info, RuntimeError("private secret"), development=development)
+    record = caplog.records[-1]
+    message = record.getMessage()
+    assert info.id in message
+    assert "(render)" in message
+    assert record.__dict__["error_id"] == info.id
+    assert record.__dict__["phase"] == "render"
+    assert bool(record.exc_info) is development
+    assert "private" not in message
+    assert (HINT in message) is not development

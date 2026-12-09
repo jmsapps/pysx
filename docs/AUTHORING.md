@@ -179,6 +179,24 @@ uv run --project . python -m pysx.tooling.quality pyright
 The [static diagnostic contract](DIAGNOSTICS.md) documents buffer/CLI analysis,
 stable codes, exact source ranges and guarded template fixes.
 
+### The Ruff version these commands require
+
+PYSX drives one exact Ruff release — **0.16.10** — and refuses any other, because the
+import fixes it applies are derived from Ruff's diagnostic ranges. A different release
+can move a range or change a rule's output, and an edit computed from a stale range
+deletes the wrong characters. Refusing is safer than guessing. Ruff found on `PATH` is
+never used; only the copy beside the selected interpreter, or the editor's managed one.
+
+Install the qualified version with the `dev` extra rather than naming it yourself, so
+the pin travels with the release you have:
+
+```sh
+uv add 'pysx-framework[dev]'
+python -m pip install 'pysx-framework[dev]'
+```
+
+A mismatch exits with a single line naming both versions.
+
 Formatting and style rules inspect original Python. Scope and import rules inspect
 the compiler projection, so a component used only as a tag counts as a real use.
 Safe import cleanup maps only changes to original import declarations. Incomplete

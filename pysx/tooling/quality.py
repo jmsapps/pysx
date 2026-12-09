@@ -18,10 +18,11 @@ from typing import TYPE_CHECKING, cast
 from pysx.compiler.compiler import analyze
 from pysx.compiler.source_map import EditorPosition, MappedText, Positions, SourceSpan
 
-from .lint import lint_source
+from .lint import Finding, lint_source
 from .sources import EXCLUDED as EXCLUDED
 from .sources import read_source as read_source
 from .sources import source_files as source_files
+from .tools import ToolingError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -31,6 +32,12 @@ def _position(source: str, span: SourceSpan) -> str:
     value = Positions(source).editor_position(span.start)
 
     return f"{value.line + 1}:{value.character + 1}"
+
+
+def _removed_name(finding: Finding) -> str | None:
+    quoted = re.search(r"`([^`]+)`", finding.message)
+
+    return quoted.group(1).rsplit(".", 1)[-1] if quoted else None
 
 
 def lint_project(root: Path, *, fix_imports: bool = False) -> int:
@@ -58,7 +65,11 @@ def lint_project(root: Path, *, fix_imports: bool = False) -> int:
             if source != buffers[str(path)]:
                 if read_source(path) != buffers[str(path)]:
                     raise ValueError(f"source changed before import fixes: {path}")
+                removed = [_removed_name(item) for item in findings if item.edits]
                 path.write_text(source, encoding="utf-8", newline="")
+
+                for name in sorted({value for value in removed if value}):
+                    print(f"{path}: removed unused import {name}")
                 findings = lint_source(
                     source, str(path), roots=(root,), buffers={**buffers, str(path): source}
                 )
@@ -269,11 +280,16 @@ def main() -> int:
     args = parser.parse_args()
     root = args.root.resolve()
 
-    return (
-        lint_project(root, fix_imports=args.fix_imports)
-        if args.backend == "ruff"
-        else type_project(root, args.backend)
-    )
+    try:
+        return (
+            lint_project(root, fix_imports=args.fix_imports)
+            if args.backend == "ruff"
+            else type_project(root, args.backend)
+        )
+    except ToolingError as error:
+        print(f"pysx: {' '.join(str(error).split())}", file=sys.stderr)
+
+        return 2
 
 
 if __name__ == "__main__":

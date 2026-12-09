@@ -1,7 +1,10 @@
 """Actual strict tools and current buffers preserve ordinary template imports."""
 
+import json
+import os
 import subprocess
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 
@@ -12,10 +15,10 @@ from pysx.tooling.analysis import projection_for_source, utf16_offsets
 from pysx.tooling.check import diagnostics_for_source
 from pysx.tooling.lint import lint_source
 from pysx.tooling.quality import type_project
+from pysx.tooling.tools import RUFF_REQUIREMENT, resolve_ruff
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from pysx import Fragment
 
@@ -160,6 +163,24 @@ def app() -> Fragment:
     assert before.returncode == 1, before.stdout + before.stderr
     assert "F401" in before.stdout
     assert "Em" in before.stdout
+    plain = subprocess.run(
+        [
+            str(resolve_ruff().path),
+            "check",
+            "--select",
+            "F401",
+            "--output-format",
+            "json",
+            "--no-cache",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert plain.returncode == 1, plain.stdout + plain.stderr
+    flagged = {item["message"] for item in cast("list[dict[str, str]]", json.loads(plain.stdout))}
+    assert any("Card" in message for message in flagged), flagged
     cleaned = subprocess.run(
         [*command, "--fix-imports"], capture_output=True, text=True, check=False
     )
@@ -278,3 +299,62 @@ def test_direct_constant_template_only_import_is_retained(tmp_path: Path) -> Non
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert b"BASE_PATH" in path.read_bytes(), "the template-only constant survives a fix pass"
+
+
+def test_ruff_version_mismatch_cli_reports_one_line_without_traceback(tmp_path: Path) -> None:
+    """A wrong Ruff version is an actionable message, not a traceback at the CLI entry."""
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "view.py").write_text(
+        "from pysx import pysx\n\nview = pysx(t\"p: 'Hello'\")\n", encoding="utf-8"
+    )
+    managed = tmp_path / "managed" / "bin"
+    managed.mkdir(parents=True)
+    binary = managed / "ruff"
+    binary.write_text(f"#!{sys.executable}\nimport sys\n\nprint('ruff 0.1.0')\n", encoding="utf-8")
+    binary.chmod(0o755)
+    result = subprocess.run(
+        [sys.executable, "-m", "pysx.tooling.quality", "ruff", str(project)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "PYSX_MANAGED_TOOLING": str(managed.parent)},
+    )
+    assert result.returncode != 0
+    assert "Traceback" not in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert "0.1.0" in result.stderr
+    assert RUFF_REQUIREMENT in result.stderr
+
+
+def test_ruff_version_mismatch_cli_documented_pin_matches_the_requirement() -> None:
+    """The version a mismatch names is discoverable without reading source."""
+    guide = Path(__file__).resolve().parent.parent / "docs" / "AUTHORING.md"
+    assert RUFF_REQUIREMENT in guide.read_text(encoding="utf-8")
+
+
+def test_import_fix_summary_names_each_removal_and_stays_quiet_when_clean(tmp_path: Path) -> None:
+    """A successful cleanup names what it removed; a second pass reports no removals."""
+    (tmp_path / "view.py").write_text(
+        "from pysx import pysx\n"
+        "from pysx.components.native import Em, Strong\n\n"
+        "view = pysx(t\"Strong: 'Hello'\")\n",
+        encoding="utf-8",
+    )
+    command = [
+        sys.executable,
+        "-m",
+        "pysx.tooling.quality",
+        "ruff",
+        str(tmp_path),
+        "--fix-imports",
+    ]
+    fixed = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert fixed.returncode == 0, fixed.stdout + fixed.stderr
+    assert "removed unused import Em" in fixed.stdout
+    assert "removed unused import Strong" not in fixed.stdout
+    assert "0 findings" in fixed.stdout
+    again = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert "removed unused import" not in again.stdout
+    assert "0 findings" in again.stdout
