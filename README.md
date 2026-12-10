@@ -24,6 +24,22 @@ Or add it to a uv project with `uv add 'pysx-framework==0.7.2'`.
 The Python import remains `pysx`. Follow the [quickstart](https://github.com/jmsapps/pysx/blob/v0.7.2/docs/QUICKSTART.md)
 to run your first application.
 
+### Linting
+
+A component imported and used only as a template tag looks unused to a plain linter,
+and `ruff check --fix` will delete that import — the page then fails when it renders.
+Use the template-aware commands instead, which read your templates and count those
+tags as real uses. Install the `dev` extra to get the Ruff version PYSX drives:
+
+```sh
+uv add 'pysx-framework[dev]==0.7.2'
+uv run python -m pysx.tooling.quality ruff              # report
+uv run python -m pysx.tooling.quality ruff --fix-imports # report and clean up safely
+```
+
+See the [authoring guide](https://github.com/jmsapps/pysx/blob/v0.7.2/docs/AUTHORING.md#import-checking-and-python-typing)
+for the matching `mypy` and `pyright` commands and what each rule inspects.
+
 ### VS Code setup
 
 1. Install the [PYSX extension](https://marketplace.visualstudio.com/items?itemName=jmsapps.pysx).

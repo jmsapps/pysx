@@ -96,6 +96,11 @@ def _controls(node: Tree) -> None:
         _controls(child)
 
 
+EMPTY_ICON = (
+    "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%201%201'/%3E"
+)
+
+
 class HTTPRuntime:
     owner_hint: str | None = None
 
@@ -353,7 +358,12 @@ class HTTPRuntime:
             raise ExceptionGroup("pending render cleanup failed", errors)
 
     def render(
-        self, request: RequestContext, browser: str, *, client_path: str = "/client.js"
+        self,
+        request: RequestContext,
+        browser: str,
+        *,
+        client_path: str = "/client.js",
+        icon_path: str | None = None,
     ) -> HTTPResult:
         headers: tuple[tuple[str, str], ...] = (
             ("content-type", "text/html; charset=utf-8"),
@@ -406,6 +416,7 @@ class HTTPRuntime:
             css = session.rendered.css.replace("<", r"\3c ")
             description = html.escape(document.description, quote=True)
             client_url = html.escape(client_path, quote=True)
+            icon_url = html.escape(icon_path or EMPTY_ICON, quote=True)
             token = secrets.token_urlsafe(32)
             nonce = secrets.token_urlsafe(24)
             host = request.headers.get("host", "")
@@ -415,7 +426,7 @@ class HTTPRuntime:
             policy = (
                 "default-src 'none'; script-src 'self'; "
                 f"style-src 'self' 'nonce-{nonce}'; style-src-attr 'unsafe-inline'; "
-                f"connect-src 'self' {socket_origin}; img-src 'self' https:; "
+                f"connect-src 'self' {socket_origin}; img-src 'self' https: data:; "
                 "font-src 'self'; frame-src 'self'; base-uri 'none'; object-src 'none'; "
                 "frame-ancestors 'none'; form-action 'self'"
             )
@@ -448,6 +459,7 @@ class HTTPRuntime:
                 '<meta name="viewport" content="width=device-width, initial-scale=1">'
                 f"<title>{html.escape(document.title)}</title>"
                 f'<meta name="description" content="{description}">'
+                f'<link rel="icon" href="{icon_url}">'
                 f'<style id="pysx-style" nonce="{nonce}">{css}</style></head><body>'
                 f'<div id="pysx-root" data-pysx-adoption="{token}"{attributes}>{body}</div>'
                 f'<script src="{client_url}" defer></script></body></html>'

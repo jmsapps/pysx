@@ -115,8 +115,13 @@ def ruff_stub(monkeypatch: pytest.MonkeyPatch) -> RuffStub:
 
 @pytest.mark.parametrize("consumer", ["cli", "worker"])
 def test_lint_qualification_rejects_selected_environment_decoy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, consumer: str, ruff_stub: RuffStub
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    consumer: str,
+    ruff_stub: RuffStub,
 ) -> None:
+    """The decoy is rejected either way; the CLI reports it instead of raising."""
     from pysx.tooling.editor.model import workspace_model
     from pysx.tooling.quality import main
 
@@ -129,16 +134,16 @@ def test_lint_qualification_rejects_selected_environment_decoy(
     monkeypatch.setattr(sys, "executable", str(environment / "python"))
     monkeypatch.setattr(sys, "argv", ["quality", "ruff", str(root)])
 
-    def run() -> object:
-        if consumer == "cli":
-            return main()
+    if consumer == "cli":
+        assert main() != 0
+        stderr = capsys.readouterr().err
+        assert f"requires {RUFF_REQUIREMENT}" in stderr
+        assert len(stderr.strip().splitlines()) == 1
 
-        return workspace_model(
-            {"root": str(root), "revision": "_pysx_revision_lint", "buffers": {}}
-        )
+        return
 
     with pytest.raises(ToolingError, match=f"requires {RUFF_REQUIREMENT}"):
-        run()
+        workspace_model({"root": str(root), "revision": "_pysx_revision_lint", "buffers": {}})
 
 
 @pytest.mark.parametrize("consumer", ["cli", "worker"])

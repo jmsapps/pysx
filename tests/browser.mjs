@@ -16,11 +16,22 @@ try {
 
   let documentRequests = 0;
   one.on("request", (r) => { if (r.resourceType() === "document") documentRequests++; });
+  const failed = [];
+  const notFound = [];
+  one.on("requestfailed", (r) => failed.push(r.url()));
+  one.on("response", (r) => { if (r.status() === 404) notFound.push(r.url()); });
 
   await one.goto(URL);
   await two.goto(URL);
   await one.waitForSelector("pysx-slot");
   await two.waitForSelector("pysx-slot");
+
+  const icon = await one.$eval("link[rel=icon]", (l) => l.getAttribute("href"));
+  assert(icon === "/favicon.ico", `document declares no served icon: ${icon}`);
+  await one.waitForTimeout(250);
+  assert(notFound.length === 0, `document load produced 404s: ${notFound.join(", ")}`);
+  assert(failed.length === 0, `document load produced failed requests: ${failed.join(", ")}`);
+  ok("the document declares its icon and the page load produces no 404 or failed request");
 
   const read = (p) => p.textContent("#pysx-root");
   assert((await read(one)).includes("Count: 0"), "tab 1 did not start at 0");

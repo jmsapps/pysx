@@ -521,3 +521,31 @@ def test_http_only_response_cookie_is_marked_for_the_browser_boundary() -> None:
     """An HttpOnly cookie is expressible, and is the one a script cannot read back."""
     rendered = Cookie("session", "abc", http_only=True).header(secure_default=True)
     assert rendered == "session=abc; Path=/; SameSite=Lax; HttpOnly; Secure"
+
+
+def test_default_document_icon_is_declared_and_prefers_a_served_asset() -> None:
+    """Every document declares an icon, so no browser falls back to requesting one."""
+
+    async def exercise() -> None:
+        def app() -> Fragment:
+            return native.P("page")
+
+        plain = Application(app)
+        result = await plain.http(request_from_headers("/", []))
+        assert b'<link rel="icon" href="data:image/svg+xml,' in result.body
+        assert b"/favicon.ico" not in result.body
+        policy = dict(result.headers)["content-security-policy"]
+        assert "img-src 'self' https: data:;" in policy
+        await plain.close()
+        served = Application(
+            app,
+            config=HostConfig(
+                base_path="/demo/",
+                assets={"/favicon.ico": StaticAsset(b"\x89PNG\r\n\x1a\n", "image/png", 60)},
+            ),
+        )
+        result = await served.http(request_from_headers("/demo/", []))
+        assert b'<link rel="icon" href="/demo/favicon.ico">' in result.body
+        await served.close()
+
+    asyncio.run(exercise())
