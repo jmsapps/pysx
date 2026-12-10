@@ -52,6 +52,7 @@ try {
   await page.goto(url);
   await page.waitForFunction(() => document.getElementById("pysx-root").dataset.pysxConnection === "connected");
   assert.equal(await page.evaluate(() => document.getElementById("pysx-connection-status")), null);
+  assert.equal(await page.evaluate(() => document.getElementById("pysx-connection-notice")), null);
   console.log("  ok  a healthy connected page carries no injected connection markup");
   const session = await page.locator("#reconnect-generation").textContent();
   await page.locator("#reconnect-increment").click();
@@ -62,7 +63,8 @@ try {
     field.focus(); field.setSelectionRange(2, 6);
     const lost = new Promise(resolve => window.addEventListener("pysx:disconnected", resolve, {once: true}));
     window.testSocket.close(); await lost;
-    const status = document.querySelector("#pysx-connection-status");
+    const status = document.querySelector("#pysx-connection-status")
+      ?? document.querySelector("#pysx-connection-notice");
     window.offlineAttempt = {readyState: window.testSocket.readyState,
       connection: document.getElementById("pysx-root").dataset.pysxConnection};
     document.querySelector("#reconnect-increment").click();

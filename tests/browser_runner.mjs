@@ -451,7 +451,8 @@ try {
       const suite = start(process.execPath, [`tests/${script}`, String(port)], { PYSX_BROWSER_ENGINE: engine, PYSX_BROWSER_CASE: name ?? "" });
       // A browser timeout usually means the server refused the request, so its
       // own output belongs in the failure rather than in a discarded buffer.
-      const output = await wait(suite, null, script === "browser_tutorial.mjs" ? 180000 : 60000).catch((error) => {
+      const output = await wait(suite, null,
+        ["browser_tutorial.mjs", "browser_watch_restart.mjs"].includes(script) ? 180000 : 60000).catch((error) => {
         throw server?.tail ? new Error(`${error.message}\n--- server ---\n${server.tail}`) : error;
       });
       if (!output.includes(banner)) throw new Error(`missing suite banner: ${output}`);

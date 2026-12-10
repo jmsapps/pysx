@@ -98,6 +98,63 @@ try {
   await page.locator("#durable-draft").fill("saved before restart");
   await page.waitForFunction(() => document.getElementById("durable-echo").textContent === "saved before restart");
 
+  stage = "notice-presentation";
+  const noticeLayout = async () => page.evaluate(() => {
+    const box = document.getElementById("pysx-root").getBoundingClientRect();
+    return {top: box.top, left: box.left, width: box.width, height: box.height,
+      scrollHeight: document.body.scrollHeight, scrollWidth: document.body.scrollWidth};
+  });
+  const noticeShape = async () => page.evaluate(() => {
+    const host = document.getElementById("pysx-connection-notice");
+    if (host === null) return null;
+    const panel = host.shadowRoot.querySelector(".panel");
+    const message = host.shadowRoot.getElementById("pysx-connection-status");
+    const retry = host.shadowRoot.querySelector(".retry");
+    return {
+      inBody: host.parentElement === document.body,
+      hostHidden: host.hidden,
+      hostPosition: getComputedStyle(host).position,
+      hostDisplay: getComputedStyle(host).display,
+      lightStatus: document.getElementById("pysx-connection-status") !== null,
+      role: message.getAttribute("role"),
+      text: message.textContent,
+      panelBackground: getComputedStyle(panel).backgroundColor,
+      retryHidden: retry.hidden,
+    };
+  });
+  const connectedLayout = await noticeLayout();
+  let shape = await noticeShape();
+  assert.equal(shape.inBody, true);
+  assert.equal(shape.lightStatus, false);
+  assert.equal(shape.hostHidden, false);
+  assert.equal(shape.hostPosition, "fixed");
+  assert.equal(shape.role, "status");
+  assert.equal(shape.text, "Connected.");
+  assert.equal(shape.retryHidden, true);
+  await page.evaluate(() => document.documentElement.style
+    .setProperty("--pysx-connection-notice-display", "none"));
+  assert.equal((await noticeShape()).hostDisplay, "none");
+  assert.deepEqual(await noticeLayout(), connectedLayout);
+  await page.evaluate(() => document.documentElement.style
+    .removeProperty("--pysx-connection-notice-display"));
+  assert.notEqual((await noticeShape()).hostDisplay, "none");
+  console.log("  ok  the development notice sits outside the application in a fixed shadow host and suppresses without moving it");
+
+  stage = "notice-parts";
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync("#pysx-connection-notice::part(panel) { background-color: rgb(1, 2, 3); }");
+    window.noticeOverride = sheet;
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+  assert.equal((await noticeShape()).panelBackground, "rgb(1, 2, 3)");
+  await page.evaluate(() => {
+    document.adoptedStyleSheets = document.adoptedStyleSheets
+      .filter(sheet => sheet !== window.noticeOverride);
+  });
+  assert.notEqual((await noticeShape()).panelBackground, "rgb(1, 2, 3)");
+  console.log("  ok  an application restyles the notice through its documented shadow part");
+
   for (let cycle = 0; cycle < 2; cycle++) {
     stage = `restart-${cycle}-stop`;
     const before = await status();
@@ -138,6 +195,44 @@ try {
   }
   console.log("  ok  actual watch CLI Ctrl+C/restart recovers count and draft without navigating, including startup-zero and advanced old generations");
 
+  stage = "recovered-wording";
+  const noticeText = () => page.evaluate(() => document.getElementById("pysx-connection-notice")
+    .shadowRoot.getElementById("pysx-connection-status").textContent);
+  const recover = async (offline, online) => {
+    const setup = await page.locator("#durable-generation").textContent();
+    if (online) await online();
+    await stop();
+    await page.waitForFunction(() =>
+      document.getElementById("pysx-root").dataset.pysxConnection !== "connected");
+    if (offline) await offline();
+    await start();
+    await page.waitForFunction(setup =>
+      document.getElementById("pysx-root").dataset.pysxConnection === "connected"
+      && document.getElementById("durable-generation").textContent !== setup, setup);
+    return noticeText();
+  };
+
+  assert.equal(await recover(), "Connected. Session state was restored.");
+  assert.equal(await page.locator("#durable-draft").inputValue(), "saved before restart");
+  console.log("  ok  a recovery that discarded nothing reports restoration without claiming discarded edits");
+
+  assert.equal(await recover(null, () => page.evaluate(() => {
+    const field = document.getElementById("durable-draft");
+    field.focus();
+    field.dispatchEvent(new CompositionEvent("compositionstart", {bubbles: true}));
+  })), "Connected. Session state was restored.");
+  assert.equal(await page.locator("#durable-draft").inputValue(), "saved before restart");
+  console.log("  ok  an in-progress composition whose value survives recovery is not reported as discarded");
+
+  assert.equal(await recover(() => page.evaluate(() => {
+    const field = document.getElementById("durable-draft");
+    field.focus();
+    field.value = "unsent offline draft";
+    field.dispatchEvent(new Event("input", {bubbles: true}));
+  })), "Connected. Session state was restored. Uncommitted edits were discarded.");
+  assert.equal(await page.locator("#durable-draft").inputValue(), "saved before restart");
+  console.log("  ok  an unsent offline edit that recovery overwrote is reported as discarded");
+
   const other = await context.newPage();
   stage = "fresh-tab-and-refresh";
   await other.goto(base); await connected(other); await count(other, 0);
@@ -158,8 +253,43 @@ try {
   assert.equal(afterFresh.fresh_generation, afterFresh.generation);
   assert.ok(afterFresh.generation > beforeFresh.generation);
   assert.equal(await page.locator("#durable-draft").inputValue(), "My saved draft");
+  // The reloaded document attaches as an ordinary new page, so the notice makes
+  // no restoration claim at all.
+  assert.equal(await noticeText(), "Connected.");
   assert.deepEqual(errors, []);
   console.log("  ok  intentional incompatible identity changes in the same supervisor still reload and reset");
+
+  stage = "notice-dismissal";
+  await page.locator("#durable-draft").focus();
+  await page.evaluate(() => document.getElementById("pysx-connection-notice")
+    .shadowRoot.querySelector(".dismiss").focus());
+  await page.keyboard.press("Enter");
+  assert.equal(await noticeShape().then(value => value.hostHidden), true);
+  assert.equal(await page.evaluate(() =>
+    document.activeElement === document.getElementById("durable-draft")), true);
+  console.log("  ok  keyboard dismissal hides the notice and returns focus to the application");
+
+  stage = "notice-retry";
+  await stop();
+  await page.waitForFunction(() => document.getElementById("pysx-root").dataset.pysxConnection !== "connected");
+  await page.waitForFunction(() => document.getElementById("pysx-connection-notice").hidden === false);
+  assert.equal(await noticeShape().then(value => value.text),
+    "Disconnected. Reconnecting; offline edits are rejected.");
+  console.log("  ok  a new connection-state transition restores a dismissed notice");
+  await page.waitForFunction(() =>
+    document.getElementById("pysx-root").dataset.pysxConnection === "disconnected",
+    null, {timeout: 120000});
+  assert.equal(await noticeShape().then(value => value.retryHidden), false);
+  await page.evaluate(() => document.getElementById("pysx-connection-notice")
+    .shadowRoot.querySelector(".retry").click());
+  await page.waitForFunction(() =>
+    document.getElementById("pysx-root").dataset.pysxConnection === "reconnecting");
+  await start();
+  await connected(page);
+  assert.equal(await noticeShape().then(value => value.retryHidden), true);
+  console.log("  ok  retry stays available while disconnected and reconnects from the notice");
+
+  assert.deepEqual(errors, []);
   await context.close();
   console.log("WATCH RESTART BROWSER PASSED");
 } finally {

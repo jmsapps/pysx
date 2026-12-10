@@ -102,3 +102,25 @@ inside quoted CSS values. TextMate does not follow variables,
 aliases or arbitrary CSS factories; those require semantic analysis. The checker reports
 constant invalid bases and unsupported CSS interpolation/format metadata using raw source
 ranges, including UTF-16 columns and multiline ends. It never executes application code.
+
+## Development connection notice
+
+During development the runtime reports connection state in a notice it owns. The notice
+lives in a fixed-position shadow host appended to the document body, so it never
+participates in application layout or inherits application rules. It is not emitted at all
+outside development.
+
+Style it through `#pysx-connection-notice` and its shadow parts `panel`, `message`,
+`retry` and `dismiss`:
+
+```css
+#pysx-connection-notice::part(panel) {
+  border-radius: 0;
+  background: #202a3c;
+}
+```
+
+Set `--pysx-connection-notice-display: none` on any ancestor, including `:root`, to
+suppress it entirely. The notice is also dismissible from its own control and returns on
+the next connection-state change. The message element is a live region, so assistive
+technology announces each state change.

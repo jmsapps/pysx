@@ -34,6 +34,11 @@ let restoredSession = false;
 let partialReset = false;
 let connectionStatus = null;
 let retryButton = null;
+let connectionNotice = null;
+let dismissButton = null;
+let dismissedState = null;
+let lastApplicationFocus = null;
+let discardedEdits = false;
 let epoch = null;
 let stateRevision = 0;
 let eventSequence = 0;
@@ -695,10 +700,13 @@ function acceptMessage(event) {
       message.base_rev < 0 || !validMessage(message)) {
     protocolFailure("invalid envelope"); return;
   }
+  let pendingEdits = null;
   if (message.t === "init" && (message.recovered === true || message.fresh === true)) {
     if (!recoveryToken && !capsule && !developing) { protocolFailure("unexpected reconstruction"); return; }
+    if (message.recovered === true) pendingEdits = capturePendingEdits();
     resetSession(message.recovered === true);
     partialReset = message.recovered === true && Boolean(message.reset);
+    discardedEdits = false;
   }
   if (["init", "adopted"].includes(message.t)) {
     if (message.development === true) developing = true;
@@ -743,6 +751,7 @@ function acceptMessage(event) {
         style.textContent = message.css;
         morphChildren(root, [...root.childNodes], [...fresh.childNodes], null, true, true);
       });
+      discardedEdits = pendingEdits !== null && editsWereDiscarded(pendingEdits);
     } else {
       style.textContent = message.css;
       root.innerHTML = message.html;
@@ -797,21 +806,7 @@ function openSocket() {
     socket.send(JSON.stringify({t: "hello", version: protocolVersion, edits: [], ...recovery})); return;
   }
   // HTTP controls already have their browser values; never hydrate over edits.
-  const values = [...root.querySelectorAll("[data-pysx-binding]")]
-    .filter(el => {
-      if (el.dataset.pysxBind === "radio") return el.checked && !el.defaultChecked;
-      if (el.dataset.pysxBind === "checked") return el.checked !== el.defaultChecked;
-      if (el.tagName === "SELECT") {
-        let defaults = [...el.options].filter(option => option.defaultSelected).map(option => option.value);
-        if (!el.multiple) {
-          const first = [...el.options].find(option => !option.disabled && !option.closest("optgroup[disabled]"));
-          defaults = defaults.length ? [defaults.at(-1)] : first ? [first.value] : [""];
-        }
-        const current = el.multiple ? bindingValue(el) : [el.value];
-        return JSON.stringify(current) !== JSON.stringify(defaults);
-      }
-      return el.value !== el.defaultValue;
-    }).map(edit);
+  const values = [...root.querySelectorAll("[data-pysx-binding]")].filter(locallyEdited).map(edit);
   socket.send(JSON.stringify({t: "hello", version: protocolVersion, edits: values, ...recovery}));
 }
 
@@ -821,26 +816,106 @@ function clearTransportTimer() {
 }
 
 // Built-in connection UI belongs only to development sessions.
+const noticeStyles = `
+:host {
+  all: initial;
+  position: fixed;
+  inset: auto auto 1rem 1rem;
+  z-index: 2147483647;
+  display: var(--pysx-connection-notice-display, block);
+  contain: layout style;
+  pointer-events: none;
+}
+.panel {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: min(28rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 0.5rem;
+  background: #1b1d22;
+  color: #f2f4f8;
+  font: 400 0.8125rem/1.4 system-ui, sans-serif;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+.message { margin: 0; flex: 1 1 auto; }
+button {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button:hover { background: rgba(255, 255, 255, 0.1); }
+button[hidden] { display: none; }
+.dismiss { padding: 0.25rem 0.45rem; line-height: 1; }
+`;
+
 function connectionElements() {
   if (connectionStatus !== null) return;
+  connectionNotice = document.createElement("div");
+  connectionNotice.id = "pysx-connection-notice";
+  const shadow = connectionNotice.attachShadow({mode: "open"});
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(noticeStyles);
+  shadow.adoptedStyleSheets = [sheet];
+  const panel = document.createElement("div");
+  panel.className = "panel";
+  panel.setAttribute("part", "panel");
   connectionStatus = document.createElement("p");
   connectionStatus.id = "pysx-connection-status";
+  connectionStatus.className = "message";
+  connectionStatus.setAttribute("part", "message");
   connectionStatus.setAttribute("role", "status");
   retryButton = document.createElement("button");
   retryButton.type = "button";
+  retryButton.className = "retry";
+  retryButton.setAttribute("part", "retry");
   retryButton.textContent = "Retry connection";
   retryButton.hidden = true;
   retryButton.addEventListener("click", () => reconnect());
-  root.after(connectionStatus, retryButton);
+  dismissButton = document.createElement("button");
+  dismissButton.type = "button";
+  dismissButton.className = "dismiss";
+  dismissButton.setAttribute("part", "dismiss");
+  dismissButton.setAttribute("aria-label", "Dismiss connection notice");
+  dismissButton.textContent = "\u00d7";
+  dismissButton.addEventListener("click", event => dismissNotice(event.detail === 0));
+  panel.append(connectionStatus, retryButton, dismissButton);
+  shadow.append(panel);
+  document.addEventListener("focusin", rememberApplicationFocus, true);
+  document.body.append(connectionNotice);
+}
+
+function rememberApplicationFocus(event) {
+  if (event.target === connectionNotice) return;
+  if (event.target instanceof HTMLElement) lastApplicationFocus = event.target;
+}
+
+function dismissNotice(keyboard) {
+  dismissedState = root.dataset.pysxConnection ?? null;
+  connectionNotice.hidden = true;
+  if (!keyboard) return;
+  if (lastApplicationFocus !== null && lastApplicationFocus.isConnected) lastApplicationFocus.focus();
+  else dismissButton.blur();
 }
 
 function connectionState(state, retryMs = 0) {
+  const transitioned = root.dataset.pysxConnection !== state;
   root.dataset.pysxConnection = state;
   applyConnectionBindings(state);
   const hidden = !developing;
+  const discarded = discardedEdits ? " Uncommitted edits were discarded." : "";
   const text = state === "connected" ? (restoredSession ? (partialReset ?
-    "Connected. Session state was restored; some fields restarted with their defaults and uncommitted edits were discarded." :
-    "Connected. Session state was restored; uncommitted edits were discarded.") :
+    `Connected. Session state was restored; some fields restarted with their defaults.${discarded}` :
+    `Connected. Session state was restored.${discarded}`) :
     freshSession ? "Connected. A fresh session started; previous session state was lost." : "Connected.") :
     state === "reconnecting" ? "Disconnected. Reconnecting; offline edits are rejected." :
     state === "fresh" ? "Previous session expired. Starting a fresh session." :
@@ -849,7 +924,8 @@ function connectionState(state, retryMs = 0) {
   if (!hidden) connectionElements();
 
   if (connectionStatus !== null) {
-    connectionStatus.hidden = hidden;
+    if (transitioned) dismissedState = null;
+    connectionNotice.hidden = hidden || dismissedState !== null;
     connectionStatus.textContent = text;
     retryButton.hidden = state !== "disconnected";
   }
@@ -1410,6 +1486,43 @@ function bindingValue(el) {
   if (el.dataset.pysxBind === "checked") return el.checked;
   if (el.dataset.pysxBind === "selected") return [...el.selectedOptions].map(option => option.value);
   return el.value;
+}
+
+// A control's default state is what the server last rendered into it, so a
+// difference is a local edit the server does not have.
+function locallyEdited(el) {
+  if (el.dataset.pysxBind === "radio") return el.checked && !el.defaultChecked;
+  if (el.dataset.pysxBind === "checked") return el.checked !== el.defaultChecked;
+  if (el.tagName === "SELECT") {
+    let defaults = [...el.options].filter(option => option.defaultSelected).map(option => option.value);
+    if (!el.multiple) {
+      const first = [...el.options].find(option => !option.disabled && !option.closest("optgroup[disabled]"));
+      defaults = defaults.length ? [defaults.at(-1)] : first ? [first.value] : [""];
+    }
+    const current = el.multiple ? bindingValue(el) : [el.value];
+    return JSON.stringify(current) !== JSON.stringify(defaults);
+  }
+  return el.value !== el.defaultValue;
+}
+
+// Recovery can only discard an edit the client still holds, so the notice needs
+// this evidence before it claims one was lost.
+function capturePendingEdits() {
+  const pending = [];
+  for (const el of root.querySelectorAll("[data-pysx-binding]")) {
+    if (!edits.get(el)?.composing && !locallyEdited(el)) continue;
+    pending.push({el, binding: el.dataset.pysxBinding, value: JSON.stringify(bindingValue(el))});
+  }
+  return pending;
+}
+
+function editsWereDiscarded(pending) {
+  return pending.some(({el, binding, value}) => {
+    const survivor = root.contains(el) ? el
+      : root.querySelector(`[data-pysx-binding="${CSS.escape(binding)}"]`);
+    if (survivor === null) return true;
+    return JSON.stringify(bindingValue(survivor)) !== value;
+  });
 }
 
 function edit(el) {
