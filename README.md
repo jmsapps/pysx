@@ -76,6 +76,7 @@ updates.
 - **Reactive state:** signals, derived values, batched updates, and writable views into structured data.
 - **Readable interfaces:** t-string templates and composable, typed native elements.
 - **Live forms:** two-way bindings, native validation, reset and submit handling, and caret-preserving server corrections.
+- **Typed events:** handlers written inline in a template get their event parameter's type, with completion, hover and checking. See [native elements](https://github.com/jmsapps/pysx/blob/v0.7.2/docs/ELEMENTS.md#event-payload-types).
 - **Async applications:** owned resources, timers and server push update pages without another browser event.
 - **Document continuity:** open pages restore compatible UI state after server loss. See [recovery](https://github.com/jmsapps/pysx/blob/v0.7.2/docs/RECOVERY.md).
 - **Hosting:** shared standalone and optional ASGI serving, request context, static assets and lifecycle hooks. See [hosting](https://github.com/jmsapps/pysx/blob/v0.7.2/docs/HOSTING.md).

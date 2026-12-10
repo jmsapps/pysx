@@ -26,6 +26,7 @@ from pysx.compiler.compiler import component_binding_identity
 from pysx.compiler.projects import project_root
 from pysx.compiler.source_map import SourceSpan, utf16_offsets
 from pysx.components.schema import NATIVE_TAGS, tag_info
+from pysx.tooling.editor.config import TYPE_RULES
 from pysx.tooling.editor.model import MAX_BYTES, MAX_FILES, Buffer
 from pysx.tooling.sources import read_source
 from pysx.tooling.tools import ToolingError, resolve_ruff
@@ -319,12 +320,15 @@ class Session:
         for finding in params.diagnostics:
             if finding.code in {"reportUnusedImport", "reportUnusedVariable"}:
                 continue
-            function_handoff = (
-                finding.code == "reportUnusedFunction"
-                and self.index.settings.get("reportUnusedFunction") is False
+            # A rule pysx silenced for the editor's Python server has no other
+            # reporter, so it is published wherever it occurs rather than only
+            # inside a validation range.
+            handoff = any(
+                finding.code == rule and self.index.settings.get(rule) is False
+                for rule in TYPE_RULES
             )
 
-            if not function_handoff and not item.owns_range(finding.range):
+            if not handoff and not item.owns_range(finding.range):
                 continue
             target = item.original_range(finding.range)
 
@@ -826,6 +830,42 @@ def create_server() -> ResidentServer:
 
         return result, candidates
 
+    async def handler_completions(
+        session: Session,
+        snapshot: Snapshot,
+        item: SourceFile,
+        context: Context,
+        document: TextDocument,
+        caret: types.Position,
+    ) -> list[types.CompletionItem]:
+        """An inline handler's members come from the projection's inferred context."""
+        backend = session.backend
+        target = item.handler_position(position(item.source, document.offset_at_position(caret)))
+
+        if backend is None or target is None:
+            return []
+        candidates = await backend.completion(
+            (session.index.projected / item.relative).as_uri(), target
+        )
+
+        if snapshot.stamp != session.stamp:
+            raise JsonRpcContentModified("Analysis was superseded; retry the request")
+        items = candidates.items if isinstance(candidates, types.CompletionList) else candidates
+        result: list[types.CompletionItem] = []
+
+        for candidate in items or ():
+            label = str(candidate.label)
+
+            if not label.startswith(context.prefix):
+                continue
+            candidate.text_edit = types.TextEdit(
+                client_range(document, item.source, context.span), label
+            )
+            candidate.additional_text_edits = None
+            result.append(candidate)
+
+        return result
+
     @server.feature(
         types.TEXT_DOCUMENT_COMPLETION, types.CompletionOptions(trigger_characters=["(", ","])
     )
@@ -836,6 +876,11 @@ def create_server() -> ResidentServer:
             return []
         session, snapshot, item, context = selected
         document = server.workspace.get_text_document(params.text_document.uri)
+
+        if context.kind == "handler":
+            return await handler_completions(
+                session, snapshot, item, context, document, params.position
+            )
         result = completions(context)
 
         if context.kind == "attribute" and context.native is None:
@@ -910,8 +955,9 @@ def create_server() -> ResidentServer:
                 types.MarkupContent(types.MarkupKind.Markdown, value),
                 client_range(document, item.source, context.span),
             )
-        target = item.generated_position(
-            position(item.source, document.offset_at_position(params.position))
+        at = position(item.source, document.offset_at_position(params.position))
+        target = (
+            item.handler_position(at) if context.kind == "handler" else item.generated_position(at)
         )
 
         if target is None or session.backend is None:

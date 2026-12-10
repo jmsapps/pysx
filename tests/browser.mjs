@@ -80,6 +80,19 @@ try {
   assert((await read(two)).includes("Count: 0"), `tab 2 moved: ${await read(two)}`);
   ok("tab 2 still at Count: 0 (session isolation in the browser)");
 
+  await one.click("#report");
+  await one.waitForFunction(() => document.querySelector("#source").textContent === "report");
+  ok("an inline snapshot handler reads a BrowserEvent member and updates the page");
+
+  await one.click("#reset");
+  await one.waitForFunction(() => document.querySelector("pysx-slot").textContent === "0");
+  assert((await read(one)).includes("Count: 0"), `reset did not apply: ${await read(one)}`);
+  ok("an inline handler with an unused parameter runs and resets the count");
+
+  await two.waitForTimeout(300);
+  assert((await read(two)).includes("Count: 0"), `tab 2 moved: ${await read(two)}`);
+  ok("inline handlers stay inside their own session");
+
   console.log("BROWSER ACCEPTANCE PASSED");
 } finally {
   await browser.close();

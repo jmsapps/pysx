@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from pysx.tooling.quality import lint_project, type_project
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -676,7 +678,9 @@ def test_public_api_contracts(
         assert reports(output, str(fixture)), output
         line = 3 if error in ("set", "upper") else 2
         assert reports(output, f"{fixture}:{line}:"), output
-        expected_count = 3 if checker == "pyright" and error == "upper" else 1
+        # One diagnostic per case: the cascading "type is unknown" reports a bad
+        # member used to add are owned by the projection now and silenced here.
+        expected_count = 1
         diagnostic = " - error:" if checker == "pyright" else ": error:"
         assert output.count(diagnostic) == expected_count, output
         expected = (
@@ -971,3 +975,131 @@ def test_browser_behaviors_types(tmp_path: Path, checker: str, valid: bool) -> N
         assert reports(output, f"{fixture}:3:"), output
         assert reports(output, f"{fixture}:4:"), output
         assert ("[arg-type]" if checker == "mypy" else "reportArgumentType") in output, output
+
+
+INLINE_EVENT_PROJECT = (
+    '[tool.mypy]\nstrict=true\npython_version="3.14"\n'
+    '[tool.pyright]\ntypeCheckingMode="strict"\npythonVersion="3.14"\n'
+)
+
+INLINE_EVENT_VALID = """from pysx import Fragment, on_event, pysx, signal
+
+
+def app() -> Fragment:
+    count = signal(0)
+    text = signal("a")
+    return pysx(t'''
+        div:
+            button(onClick={(lambda _event: count.set(count() + 1))}): "unused"
+            button(onClick={on_event(lambda event: text.set(event.target))}): "snapshot"
+            input(onInput={(lambda event: text.set(event if isinstance(event, str) else ""))})
+            input(bindValue={text} onInput={(lambda event: count.set(len(str(event))))})
+            form(onSubmit={(lambda event: count.set(len(event["entries"])))}):
+                input(onInvalid={(lambda event: text.set(event["value"]))})
+            div(onMyThing={(lambda event: text.set(repr(event)))})
+    ''')
+"""
+
+INLINE_EVENT_NAMED = """from pysx import BrowserEvent, Fragment, on_event, pysx, signal
+
+
+def app() -> Fragment:
+    text = signal("a")
+
+    def typed(event: BrowserEvent) -> None:
+        text.set(event.target)
+
+    def legacy(_value: object) -> None:
+        text.set("x")
+
+    return pysx(t'''
+        div:
+            button(onClick={on_event(typed)}): "named"
+            button(onClick={legacy}): "legacy"
+    ''')
+"""
+
+
+def inline_event_fixture(root: Path, body: str) -> Path:
+    (root / "pyproject.toml").write_text(INLINE_EVENT_PROJECT)
+    path = root / "view.py"
+    path.write_text(body)
+
+    return path
+
+
+@pytest.mark.parametrize("backend", ["mypy", "pyright"])
+def test_inline_event_projection_accepts_supported_forms(tmp_path: Path, backend: str) -> None:
+    inline_event_fixture(tmp_path, INLINE_EVENT_VALID)
+    assert type_project(tmp_path, backend) == 0
+
+
+@pytest.mark.parametrize("backend", ["mypy", "pyright"])
+def test_inline_event_projection_keeps_named_handlers(tmp_path: Path, backend: str) -> None:
+    inline_event_fixture(tmp_path, INLINE_EVENT_NAMED)
+    assert type_project(tmp_path, backend) == 0
+
+
+@pytest.mark.parametrize("backend", ["mypy", "pyright"])
+@pytest.mark.parametrize(
+    ("handler", "member"),
+    [
+        ("on_event(lambda event: text.set(event.nope))", "nope"),
+        ("(lambda event: text.set(event.nope))", "nope"),
+    ],
+)
+def test_inline_event_projection_rejects_invalid_members(
+    tmp_path: Path, backend: str, handler: str, member: str
+) -> None:
+    body = (
+        "from pysx import Fragment, on_event, pysx, signal\n\n\n"
+        "def app() -> Fragment:\n"
+        '    text = signal("a")\n'
+        "    return pysx(t'''\n"
+        "        div:\n"
+        f'            button(onClick={{{handler}}}): "bad"\n'
+        "    ''')\n"
+    )
+    inline_event_fixture(tmp_path, body)
+    assert type_project(tmp_path, backend) == 1
+    assert member in body
+
+
+def test_inline_event_projection_unused_parameter_passes_ruff(tmp_path: Path) -> None:
+    path = inline_event_fixture(tmp_path, INLINE_EVENT_VALID)
+    assert "noqa" not in INLINE_EVENT_VALID
+    assert lint_project(tmp_path) == 0
+    assert path.read_text() == INLINE_EVENT_VALID
+
+
+INLINE_EVENT_UNTYPED = """from pysx import Fragment, pysx, signal
+
+
+def app() -> Fragment:
+    count = signal(0)
+    untyped = lambda value: value
+    del untyped
+    return pysx(t'''
+        button(onClick={(lambda _event: count.set(0))}): "x"
+    ''')
+"""
+
+
+def test_inline_event_projection_owns_the_unknown_rules(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The projection replaces what it silences, rather than only silencing it.
+
+    An inline handler is an interpolation in the original file, so every "unknown"
+    reported there is false. A lambda with no context anywhere is still genuinely
+    unknown, and the projection has to keep saying so or the handoff loses a rule.
+    """
+    path = inline_event_fixture(tmp_path, INLINE_EVENT_UNTYPED)
+    assert type_project(tmp_path, "pyright") == 1
+    reported = [
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if str(path) in line and "unknown" in line.lower()
+    ]
+    assert reported, "a lambda with no context must stay reported"
+    assert {int(line.split(":")[-3]) for line in reported} == {6}, reported

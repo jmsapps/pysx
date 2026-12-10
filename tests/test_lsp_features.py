@@ -772,3 +772,122 @@ def test_editor_surface_large_workspace_measurements(tmp_path: Path, client: Cli
     if destination:
         FilePath(destination).write_text(json.dumps(measurements, indent=2))
     sys.stdout.write(f"EDITOR SURFACE MEASUREMENTS: {json.dumps(measurements)}\n")
+
+
+INLINE_EVENT_VIEW = (
+    "from pysx import Fragment, on_event, pysx, signal\n"
+    "def app() -> Fragment:\n"
+    "    text = signal('a')\n"
+    "    return pysx(t'''\n"
+    "        form(onSubmit={(lambda event: text.set(repr(event)))}):\n"
+    "            input(onInput={(lambda event: text.set(str(event)))})\n"
+    "            button(onClick={on_event(lambda event: text.set(event.target))}): '\\u00e9'\n"
+    "    ''')\n"
+)
+
+INLINE_EVENT_INVALID = INLINE_EVENT_VIEW.replace("event.target", "event.nope")
+
+INLINE_EVENT_NAMED_VIEW = (
+    "from pysx import Fragment, on_event, pysx, signal\n"
+    "def app() -> Fragment:\n"
+    "    text = signal('a')\n"
+    "    def mistyped(event: int) -> None:\n"
+    "        text.set(str(event))\n"
+    "    return pysx(t'''\n"
+    "        div:\n"
+    "            button(onClick={on_event(mistyped)}): 'named'\n"
+    "    ''')\n"
+)
+
+
+def utf16_range(source: str, needle: str, start: int = 0) -> tuple[int, int, int]:
+    at = source.index(needle, start)
+    line = source.count("\n", 0, at)
+    column = len(source[source.rindex("\n", 0, at) + 1 : at].encode("utf-16-le")) // 2
+
+    return line, column, column + len(needle.encode("utf-16-le")) // 2
+
+
+def test_inline_event_source_mapping_hovers_inferred_parameter(
+    tmp_path: Path, client: Client
+) -> None:
+    path = tmp_path / "view.py"
+    client.open(path, INLINE_EVENT_VIEW)
+    bare = INLINE_EVENT_VIEW.index("lambda event: text.set(str(event))") + len("lambda ")
+    form = INLINE_EVENT_VIEW.index("lambda event: text.set(repr(event))") + len("lambda ")
+    assert "str | bool" in str(
+        client.request("textDocument/hover", params(path, INLINE_EVENT_VIEW, bare))
+    )
+    assert "FormSubmission" in str(
+        client.request("textDocument/hover", params(path, INLINE_EVENT_VIEW, form))
+    )
+
+
+def test_inline_event_source_mapping_leaves_already_typed_handlers_alone(
+    tmp_path: Path, client: Client
+) -> None:
+    """`on_event` types its own callback where the author wrote it.
+
+    Only a handler the projection had to type is claimed here; answering for one the
+    original source already types would duplicate the Python language server.
+    """
+    path = tmp_path / "view.py"
+    client.open(path, INLINE_EVENT_VIEW)
+    at = INLINE_EVENT_VIEW.index("lambda event: text.set(event.target)") + len("lambda ")
+    assert client.request("textDocument/hover", params(path, INLINE_EVENT_VIEW, at)) is None
+    assert complete(client, path, INLINE_EVENT_VIEW, at) == []
+
+
+def test_inline_event_source_mapping_completes_inside_a_handler_body(
+    tmp_path: Path, client: Client
+) -> None:
+    path = tmp_path / "view.py"
+    client.open(path, INLINE_EVENT_VIEW)
+    at = INLINE_EVENT_VIEW.index("text.set(str(event))") + len("text.")
+    labels = {item["label"] for item in complete(client, path, INLINE_EVENT_VIEW, at)}
+    assert {"set", "get"} <= labels
+
+
+def test_inline_event_source_mapping_reports_invalid_member_at_source_range(
+    tmp_path: Path, client: Client
+) -> None:
+    path = tmp_path / "view.py"
+    client.open(path, INLINE_EVENT_INVALID)
+    reported = client.diagnostic(path, 1, "reportAttributeAccessIssue")["diagnostics"]
+    access = [item for item in reported if item.get("code") == "reportAttributeAccessIssue"]
+    assert len(access) == 1, reported
+    line, start, end = utf16_range(INLINE_EVENT_INVALID, "nope")
+    assert access[0]["range"] == {
+        "start": {"line": line, "character": start},
+        "end": {"line": line, "character": end},
+    }
+    assert "BrowserEvent" in access[0]["message"]
+
+
+def test_inline_event_source_mapping_keeps_named_handler_diagnostics(
+    tmp_path: Path, client: Client
+) -> None:
+    """A named handler keeps its own contract; inline inference must not relax it."""
+    path = tmp_path / "view.py"
+    client.open(path, INLINE_EVENT_NAMED_VIEW)
+    reported = client.diagnostic(path, 1, "reportArgumentType")["diagnostics"]
+    argument = [item for item in reported if item.get("code") == "reportArgumentType"]
+    assert len(argument) == 1, reported
+    line, start, end = utf16_range(
+        INLINE_EVENT_NAMED_VIEW, "mistyped", INLINE_EVENT_NAMED_VIEW.index("on_event(")
+    )
+    assert argument[0]["range"] == {
+        "start": {"line": line, "character": start},
+        "end": {"line": line, "character": end},
+    }
+
+
+def test_inline_event_source_mapping_follows_the_current_buffer(
+    tmp_path: Path, client: Client
+) -> None:
+    path = tmp_path / "view.py"
+    client.open(path, INLINE_EVENT_INVALID)
+    assert client.diagnostic(path, 1, "reportAttributeAccessIssue")["diagnostics"]
+    client.change(path, INLINE_EVENT_VIEW, 2)
+    assert client.diagnostic(path, 2, None)["diagnostics"] == []
+    assert not path.exists(), "the corrected buffer was never written to disk"

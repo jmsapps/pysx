@@ -248,7 +248,7 @@ try {
       // buffered when "exit" fires.
       child.once("close", (code) => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`editor host exited ${code}: ${output}`)); });
     });
-    const cases = suite === "navigation_latency" ? 4 : suite === "save_latency" ? 6 : suite === "interpreter_routing" ? (process.env.PYSX_EDITOR_ROUTING_MODE === "worker" ? 8 : 17) : suite === "authoring" ? 11 : suite === "client_verify" ? 12 : suite === "editor_surface" ? 12 : suite === "template_import_usage" ? 8 : 3;
+    const cases = suite === "navigation_latency" ? 4 : suite === "save_latency" ? 6 : suite === "interpreter_routing" ? (process.env.PYSX_EDITOR_ROUTING_MODE === "worker" ? 8 : 17) : suite === "authoring" ? 13 : suite === "client_verify" ? 12 : suite === "editor_surface" ? 12 : suite === "template_import_usage" ? 8 : 3;
     if (lifecycleFailures.test(output)) throw new Error(`lifecycle failure in host output: ${output}`);
     const findings = inspect(path.join(workspace, "profile", "logs"));
     if (findings.length) throw new Error(`lifecycle failure in host logs:\n${findings.join("\n")}`);

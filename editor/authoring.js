@@ -138,10 +138,20 @@ exports.activate = function (context) {
         raw.severity === "error" ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
       item.code = raw.rule;
       const code = String(item.code?.value ?? item.code);
-      const unusedFunction = code === "reportUnusedFunction";
-      if (!unusedFunction && !["reportArgumentType", "reportCallIssue", "reportReturnType", "reportGeneralTypeIssues"].includes(code)) continue;
+      // A rule pysx silenced for Pylance has no other reporter, so it is published
+      // wherever it occurs rather than only inside a validation range. Keep this list
+      // in step with TYPE_RULES in the Python ownership planner.
+      const unusedFunction = ["reportUnusedFunction", "reportUnknownLambdaType",
+        "reportUnknownArgumentType", "reportUnknownMemberType",
+        "reportUnknownVariableType"].includes(code);
       const start = generatedOffsetAt(model, item.range.start), end = generatedOffsetAt(model, item.range.end);
-      if (!unusedFunction && !model.validation.some(([begin, finish]) => begin <= start && end <= finish)) continue;
+      // An inline handler body is the other region this extension owns: its parameter
+      // is typed only in the projection, so a member error there has no other reporter.
+      const handlerMember = ["reportAttributeAccessIssue", "reportIndexIssue", "reportOptionalMemberAccess"].includes(code)
+        && model.sites.some((site) => site.role === "handler"
+          && site.generated <= start && end <= site.generated + (site.end - site.start));
+      if (!unusedFunction && !handlerMember && !["reportArgumentType", "reportCallIssue", "reportReturnType", "reportGeneralTypeIssues"].includes(code)) continue;
+      if (!unusedFunction && !handlerMember && !model.validation.some(([begin, finish]) => begin <= start && end <= finish)) continue;
       let span = mappedOffsets(model, start, end, true);
       if (!span && !unusedFunction) {
         const validation = model.validation.find(([begin, finish]) => begin <= start && end <= finish);

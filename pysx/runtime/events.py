@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
 from .forms import PayloadError
 
@@ -14,6 +14,36 @@ if TYPE_CHECKING:
 
 FIELD_LIMIT = 4096
 VALUE_LIMIT = 1 << 20
+
+
+class FormFile(TypedDict):
+    """A selected file described by name, size and media type rather than content."""
+
+    name: str
+    size: int
+    type: str
+
+
+class FormSubmitter(TypedDict):
+    """The control that submitted a form, when one identified itself."""
+
+    name: str
+    value: str
+
+
+class FormSubmission(TypedDict):
+    """Successful controls, validity and submitter data for a submit or reset."""
+
+    entries: list[list[str | FormFile]]
+    valid: bool
+    submitter: FormSubmitter | None
+
+
+class ValidityReport(TypedDict):
+    """A control's value and validity at the moment it reported itself invalid."""
+
+    value: str
+    valid: bool
 
 
 @dataclass(frozen=True)

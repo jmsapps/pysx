@@ -82,7 +82,15 @@ from .runtime.browser import (
 )
 from .runtime.dom import Dom, DomError, DomListener, DomNode, DomRef, Rect
 from .runtime.durable import DurableSession
-from .runtime.events import BrowserEvent, EventHandler, on_event
+from .runtime.events import (
+    BrowserEvent,
+    EventHandler,
+    FormFile,
+    FormSubmission,
+    FormSubmitter,
+    ValidityReport,
+    on_event,
+)
 from .runtime.ownership import OwnerLease, OwnershipStore, SQLiteOwnershipStore
 from .runtime.persistence import (
     IncompatibleState,
@@ -144,6 +152,9 @@ __all__ = [
     "ErrorBoundary",
     "ErrorInfo",
     "EventHandler",
+    "FormFile",
+    "FormSubmission",
+    "FormSubmitter",
     "Fragment",
     "HostConfig",
     "IncompatibleState",
@@ -188,6 +199,7 @@ __all__ = [
     "Themes",
     "TransportLimits",
     "TrustedHTML",
+    "ValidityReport",
     "all_of",
     "any_of",
     "batch",

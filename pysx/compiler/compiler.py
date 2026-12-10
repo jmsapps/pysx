@@ -15,13 +15,14 @@ from typing import TYPE_CHECKING
 
 from pysx.components.schema import NATIVE_TAGS, normalize_attr, python_attr, tag_info
 
+from .event_payloads import has_binding, payload_context
 from .imports import ModuleSource, WorkspaceResolver
 from .parser import Conditional, Element, Hole, LiteralText, Loop, Match, PysxSyntaxError, parse
 from .scope import Binding, Scope, ScopeIndex
 from .source_map import LiteralMapper, MappedText, Positions, SourceSpan, TemplateSource, compose
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
     from types import CodeType
 
@@ -180,6 +181,12 @@ class Compilation:
                 tail.synthetic(", ")
             tail.synthetic("}, (")
 
+            def wrap(node: ast.expr, context: str, helper: str = self.helper) -> None:
+                """A hole is real Python, so its lambda needs the context here too."""
+                span = positions.ast_span(node)
+                add(span.start, -span.end, _synthetic(f"{helper}.{context}("))
+                add(span.end, -span.start, _synthetic(")"))
+
             for element in call.elements:
                 uses_native |= _validate(
                     tail,
@@ -190,6 +197,7 @@ class Compilation:
                     self.helper,
                     self.resolver,
                     dependencies,
+                    wrap,
                 )
             tail.synthetic("))")
             add(span.end, -span.start, tail.finish())
@@ -724,6 +732,7 @@ def _validate(
     helper: str,
     resolver: WorkspaceResolver,
     dependencies: dict[str, str],
+    wrap: Callable[[ast.expr, str], None],
 ) -> bool:
     tag = element.tag
 
@@ -848,6 +857,24 @@ def _validate(
         text.synthetic(("" if var_children else "children=") + f"{helper}.children(), ")
 
     custom_properties: list[tuple[str, str | Hole | ast.expr]] = []
+    bound = has_binding(str(attr) for attr, _ in element.attrs)
+
+    def emit_value(name: str, value: ast.expr) -> None:
+        """An inline handler is typed only by the context it is written in."""
+        context = (
+            payload_context(name, value, call.scope, native=native, bound=bound)
+            if isinstance(value, ast.Lambda)
+            else None
+        )
+
+        if context is None:
+            text.expression(value, positions, source)
+
+            return
+        wrap(value, context)
+        text.synthetic(f"{helper}.{context}(")
+        text.expression(value, positions, source)
+        text.synthetic(")")
 
     for name, value in properties:
         if (styled_callable or styled_native) and name == "variant":
@@ -894,7 +921,7 @@ def _validate(
         text.synthetic(": " if unpacked else "=")
 
         if isinstance(value, Hole):
-            text.expression(call.source.holes[value.index].value, positions, source)
+            emit_value(str(name), call.source.holes[value.index].value)
         elif isinstance(value, ast.expr):
             emit_expression(value)
         elif isinstance(value, LiteralText):
@@ -915,7 +942,7 @@ def _validate(
             text.synthetic(repr(name) + ": ")
 
             if isinstance(value, Hole):
-                text.expression(call.source.holes[value.index].value, positions, source)
+                emit_value(name, call.source.holes[value.index].value)
             elif isinstance(value, ast.expr):
                 emit_expression(value)
             else:

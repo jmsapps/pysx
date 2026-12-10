@@ -241,11 +241,12 @@ def test_button_carries_real_data_attribute() -> None:
     r = render(app)
     tags = _Attrs.of(r.body)
     buttons = [a for t, a in tags if t == "button"]
-    assert len(buttons) == 1, tags
-    attrs = buttons[0]
-    assert attrs.get("data-pysx-click") == "h1", attrs
-    assert "onclick" not in attrs, attrs
-    assert attrs.get("type") == "button", attrs
+    assert len(buttons) == 3, tags
+    # Inline handlers register the same way named ones do; none may reach the
+    # document as an inline onclick.
+    assert [a.get("data-pysx-click") for a in buttons] == ["h1", "h2", "h3"], buttons
+    assert all("onclick" not in a for a in buttons), buttons
+    assert all(a.get("type") == "button" for a in buttons), buttons
 
 
 def test_styled_class_applied_and_each_rule_defined_once() -> None:
@@ -276,10 +277,13 @@ def test_slot_prefilled() -> None:
 
 def test_handler_registered_and_watcher_emits() -> None:
     r = render(app)
-    assert [type(w).__name__ for w in r.watchers] == ["TextWatcher"]
+    assert [type(w).__name__ for w in r.watchers] == ["TextWatcher", "TextWatcher"]
     r.handlers["h1"](None)
     assert r.watchers[0].refresh() == [{"op": "text", "id": "0", "v": "1"}]
     assert r.watchers[0].refresh() == [], "unchanged value must emit nothing"
+    # An inline handler is an ordinary callback: it runs and its edit emits one op.
+    r.handlers["h2"](None)
+    assert r.watchers[0].refresh() == [{"op": "text", "id": "0", "v": "0"}]
 
 
 def test_sessions_do_not_share_state() -> None:

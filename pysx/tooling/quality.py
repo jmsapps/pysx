@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, cast
 from pysx.compiler.compiler import analyze
 from pysx.compiler.source_map import EditorPosition, MappedText, Positions, SourceSpan
 
+from .editor.config import TYPE_RULES
 from .lint import Finding, lint_source
 from .sources import EXCLUDED as EXCLUDED
 from .sources import read_source as read_source
@@ -169,7 +170,7 @@ def type_project(root: Path, backend: str) -> int:
                     .get("pyright", {}),
                 )
             (tree / "pyrightconfig.json").write_text(
-                json.dumps(dict(settings, reportUnusedFunction="error")), encoding="utf-8"
+                json.dumps(dict(settings, **dict.fromkeys(TYPE_RULES, "error"))), encoding="utf-8"
             )
 
         for package in files:

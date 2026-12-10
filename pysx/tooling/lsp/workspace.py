@@ -18,7 +18,7 @@ from pygls.uris import to_fs_path
 
 from pysx.compiler.projects import import_roots
 from pysx.compiler.source_map import Positions, utf16_offsets
-from pysx.tooling.editor.config import parse_json_configuration
+from pysx.tooling.editor.config import TYPE_RULES, parse_json_configuration
 from pysx.tooling.editor.model import MAX_FILES, Model, workspace_model
 from pysx.tooling.sources import read_source, source_files
 from pysx.tooling.tools import ToolingError, resolve_ruff
@@ -132,10 +132,30 @@ class SourceFile:
         at = utf16_offsets(self.source)[offset(self.source, original)]
 
         for site in self.sites:
-            if site.start <= at < site.end:
+            # A handler site spans an expression, not a name to navigate to; its own
+            # lookup keeps the caret's offset instead of jumping to the site start.
+            if site.role != "handler" and site.start <= at < site.end:
                 units = utf16_offsets(self.text)
 
                 return position(self.text, bisect.bisect_left(units, site.generated))
+
+        return None
+
+    def handler_position(self, original: types.Position) -> types.Position | None:
+        """Reach the projected copy of an inline handler, keeping the caret's offset.
+
+        A handler site maps character for character, so the same offset inside the
+        projected copy is the same expression the author is pointing at.
+        """
+        at = utf16_offsets(self.source)[offset(self.source, original)]
+
+        for site in self.sites:
+            if site.role == "handler" and site.start <= at <= site.end:
+                units = utf16_offsets(self.text)
+
+                return position(
+                    self.text, bisect.bisect_left(units, site.generated + at - site.start)
+                )
 
         return None
 
@@ -386,7 +406,7 @@ class WorkspaceIndex:
             exclude=[],
             ignore=[],
             typeCheckingMode="strict",
-            reportUnusedFunction="error",
+            **dict.fromkeys(TYPE_RULES, "error"),
             extraPaths=[*map(str, import_roots(self.root)), *cast("list[str]", extra_paths)],
         )
         target = self.directory / "pyrightconfig.json"
