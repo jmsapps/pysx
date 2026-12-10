@@ -236,6 +236,52 @@ def tree() -> Fragment:
   assert(aliasDoc.getText().includes("from producer import CardPanel as lower"));
   assert(aliasDoc.getText().includes("def lower(*, title: int)"));
   assert(aliasDoc.getText().includes("lower(title={7})"));
+  // Python cannot annotate a lambda parameter, so an inline handler is typed only by
+  // what the editor supplies. Prove it for a saved file and an unsaved buffer alike.
+  fs.writeFileSync(path.join(root, "handlers.py"), `from pysx import Fragment, on_event, pysx, signal
+def app() -> Fragment:
+    text = signal('a')
+    return pysx(t"""
+        div:
+            input(onInput={(lambda event: text.set(str(event)))})
+            button(onClick={on_event(lambda event: text.set(event.target))}): 'ok'
+""")
+`);
+  const handlers = await vscode.workspace.openTextDocument(path.join(root, "handlers.py"));
+  await vscode.window.showTextDocument(handlers);
+  await eventually(async () => Boolean(await extension.exports.refresh(handlers)), "saved inline handler snapshot");
+  // A host renders a union in its own order, so match the members, not one spelling.
+  const typed = (needle, members, label) => eventually(async () => {
+    const values = await vscode.commands.executeCommand("vscode.executeHoverProvider", handlers.uri, position(handlers, needle, 7));
+    return values?.some((item) => item.contents.some((part) => {
+      const text = String(part.value ?? part);
+      return text.includes("event:") && members.every((member) => text.includes(member));
+    })) ? values : null;
+  }, label);
+  assert((await typed("lambda event: text.set(event.target)", ["BrowserEvent"], "saved snapshot handler hover")).length);
+  assert((await typed("lambda event: text.set(str(event))", ["str", "bool"], "saved bare handler hover")).length);
+  const members = await eventually(async () => {
+    const values = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider", handlers.uri, position(handlers, "event.target", 6));
+    return values?.items.some((item) => String(item.label.label ?? item.label) === "target") ? values : null;
+  }, "saved handler member completion");
+  assert(members.items.some((item) => String(item.label.label ?? item.label) === "pointer_type"), "payload members, not generic object members");
+  // The bare form is the one only the projection types: Pylance reads the original
+  // file, where this parameter has no type at all, so a surviving diagnostic is ours.
+  await replace(handlers, "text.set(str(event))", "text.set(event.nope)");
+  await eventually(() => vscode.languages.getDiagnostics(handlers.uri).some((item) => item.source === "pysx" && handlers.getText(item.range) === "nope"), "unsaved invalid member reported at its own original range");
+  assert((await typed("lambda event: text.set(event.nope)", ["str", "bool"], "unsaved handler hover")).length);
+  assert(handlers.isDirty, "the invalid member was never written to disk");
+  await replace(handlers, "text.set(event.nope)", "text.set(str(event))");
+  await eventually(() => !vscode.languages.getDiagnostics(handlers.uri).some((item) => item.source === "pysx" && item.message.includes("nope")), "stale handler diagnostic cleared without saving");
+  assert(handlers.isDirty, "the correction was never written to disk");
+  // The other half of the handoff: Pylance is silent on the rules pysx claimed, and
+  // pysx still reports a lambda that genuinely has no context anywhere.
+  await eventually(() => !vscode.languages.getDiagnostics(handlers.uri).some((item) => item.source !== "pysx" && rule(item).startsWith("reportUnknown")), "Pylance unknown-type handoff");
+  await replace(handlers, "    text = signal('a')", "    text = signal('a')\n    untyped = lambda value: value\n    del untyped");
+  await eventually(() => vscode.languages.getDiagnostics(handlers.uri).some((item) => item.source === "pysx" && rule(item) === "reportUnknownLambdaType" && handlers.getText(item.range) === "value"), "a lambda with no context anywhere stays reported");
+  assert(!vscode.languages.getDiagnostics(handlers.uri).some((item) => rule(item) === "reportUnknownLambdaType" && handlers.getText(item.range).startsWith("_event")), "an inline handler is never reported unknown");
+  await vscode.window.showTextDocument(doc);
+
   if (process.env.PYSX_EDITOR_PERFORMANCE === "1") {
     const checkout = process.env.PYSX_EDITOR_CHECKOUT;
     const result = spawnSync(process.env.PYSX_EDITOR_PYTHON, ["-c",
@@ -287,5 +333,5 @@ def tree() -> Fragment:
   // implement is the resident server's own restart.
   assert.equal(await vscode.commands.executeCommand("pysx.restartServer"), false,
     "a genuinely resident-only command reports itself instead of failing");
-  console.log("PYSX EDITOR CASES PASSED: 11 (live buffers, imports, hover, completion, definition, props, stale fixes, cleanup, type recovery, coherent rename, advertised commands)");
+  console.log("PYSX EDITOR CASES PASSED: 13 (live buffers, imports, hover, completion, definition, props, stale fixes, cleanup, type recovery, coherent rename, advertised commands, inline handler types, unknown-type handoff)");
 };

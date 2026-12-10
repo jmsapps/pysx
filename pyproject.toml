@@ -77,6 +77,11 @@ typeCheckingMode = "strict"
 reportUnusedImport = false
 reportUnusedVariable = false
 reportUnusedFunction = false
+# Reported from the projection instead; see the editor ownership planner.
+reportUnknownLambdaType = false
+reportUnknownArgumentType = false
+reportUnknownMemberType = false
+reportUnknownVariableType = false
 ignore = ["**/_pysx_revision_*/**"]
 include = ["."]
 exclude = ["**/node_modules", "**/__pycache__", ".venv", "build", "dist"]

@@ -38,7 +38,7 @@ DISABLED_ACTIONS = (
 REPLACEMENT = {
     "reportUnusedImport": "ruff",
     "reportUnusedVariable": "ruff",
-    "reportUnusedFunction": "types",
+    **dict.fromkeys(_editor_config.TYPE_RULES, "types"),
 }
 
 

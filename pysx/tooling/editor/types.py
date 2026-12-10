@@ -10,6 +10,8 @@ from typing import cast
 
 from pysx.tooling.lsp.workspace import project_settings
 
+from .config import TYPE_RULES
+
 
 def owned_revision(directory: Path, root: Path) -> bool:
     """A projection this extension created, in managed state or the legacy location.
@@ -46,7 +48,7 @@ def diagnostics(directory: Path, root: Path) -> dict[str, object]:
         exclude=[],
         ignore=[],
         typeCheckingMode="strict",
-        reportUnusedFunction="error",
+        **dict.fromkeys(TYPE_RULES, "error"),
     )
     # The configuration is managed state too, so it stays beside the projection rather
     # than in the user's project.

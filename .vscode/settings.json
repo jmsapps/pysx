@@ -7,7 +7,11 @@
   "python.analysis.diagnosticSeverityOverrides": {
     "reportUnusedImport": "none",
     "reportUnusedVariable": "none",
-    "reportUnusedFunction": "none"
+    "reportUnusedFunction": "none",
+    "reportUnknownLambdaType": "none",
+    "reportUnknownArgumentType": "none",
+    "reportUnknownMemberType": "none",
+    "reportUnknownVariableType": "none"
   },
   "python.analysis.disableTaggedHints": true,
   "python.analysis.fixAll": [],

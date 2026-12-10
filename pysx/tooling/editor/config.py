@@ -12,7 +12,20 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 if TYPE_CHECKING:
     from .ownership import RetainedState
 
-RULES = ("reportUnusedImport", "reportUnusedVariable", "reportUnusedFunction")
+# Rules the projection answers better than the original file does, so pysx silences
+# them for the editor's Python server and reports its own from the projection. An
+# inline handler is only an interpolation in the original source: the element call
+# that types its parameter exists in the projection alone, so every "unknown" the
+# original produces for one is false, while the projection still reports a genuinely
+# untyped lambda anywhere else.
+TYPE_RULES = (
+    "reportUnusedFunction",
+    "reportUnknownLambdaType",
+    "reportUnknownArgumentType",
+    "reportUnknownMemberType",
+    "reportUnknownVariableType",
+)
+RULES = ("reportUnusedImport", "reportUnusedVariable", *TYPE_RULES)
 MIRRORS = "**/_pysx_revision_*/**"
 
 

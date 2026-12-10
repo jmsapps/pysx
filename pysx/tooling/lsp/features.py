@@ -198,6 +198,45 @@ def _mapped_span(template: TemplateSource, left: int, right: int) -> SourceSpan 
     return None
 
 
+def _handler_word(source: str, at: int) -> tuple[SourceSpan, str, str]:
+    """Take the identifier the caret sits in, so a member keeps its own range."""
+    left = at
+
+    while left > 0 and (source[left - 1].isalnum() or source[left - 1] == "_"):
+        left -= 1
+    right = at
+
+    while right < len(source) and (source[right].isalnum() or source[right] == "_"):
+        right += 1
+
+    return SourceSpan(left, right), source[left:right], source[left:at]
+
+
+def inline_handler(template: TemplateSource, at: int) -> ast.Lambda | None:
+    """Find the single-parameter lambda a caret sits inside, within a hole.
+
+    A hole is ordinary Python, which Pylance reads from the original file and
+    which carries no inferred parameter there. The projection does carry one, so
+    a caret inside such a lambda resolves through the projection instead.
+    """
+
+    for index, span in enumerate(template.hole_spans):
+        if not span.start <= at <= span.end:
+            continue
+        value = template.holes[index].value
+
+        return next(
+            (
+                node
+                for node in ast.walk(value)
+                if isinstance(node, ast.Lambda) and len(node.args.args) == 1
+            ),
+            None,
+        )
+
+    return None
+
+
 def _literal_position(template: TemplateSource, at: int) -> tuple[str, int, int] | None:
     if any(span.start <= at < span.end for span in template.hole_spans):
         return None
@@ -287,6 +326,27 @@ def classify(
             located = _literal_position(template, at)
 
             if located is None:
+                if inline_handler(template, at) is None:
+                    continue
+                span, word, prefix = _handler_word(repaired, at)
+                candidates.append(
+                    (
+                        template.span.end - template.span.start,
+                        Context(
+                            "handler",
+                            span,
+                            word,
+                            prefix,
+                            "",
+                            scope,
+                            resolver,
+                            None,
+                            repaired,
+                            mapper.positions.ast_span(node),
+                        ),
+                    )
+                )
+
                 continue
             text, caret, fragment_index = located
             kind, tag, left, right, tag_start, _ = _slot(text, caret)

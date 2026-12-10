@@ -51,3 +51,30 @@ Text controls always send strings, including numeric inputs; parse numbers in th
 application. Native reset restores initial defaults and synchronizes the bound
 signals. Submit handlers receive successful controls, validity and submitter data;
 see [the protocol](PROTOCOL.md) for payloads and correction/IME behavior.
+
+## Event payload types
+
+An event attribute delivers one of two payloads. A handler built by `on_event`
+receives a decoded `BrowserEvent` snapshot. Any other callable receives the raw
+value the browser sent for that event, which depends on the event and on whether
+the element carries a binding:
+
+| Event attribute | Payload the callback receives |
+| --- | --- |
+| `onInput`, `onChange` | `str \| bool` |
+| `onInput`, `onChange` on a bound control | `str \| bool \| list[str]` |
+| `onSubmit`, `onReset` | `FormSubmission` |
+| `onInvalid` | `ValidityReport` |
+| Any other native event | `None` |
+| An application-defined event such as `onMyThing` | `object` |
+
+`FormSubmission`, `FormSubmitter`, `FormFile` and `ValidityReport` are exported
+from the package and describe the submitted entries, the submitting control, a
+selected file's metadata and a control's reported validity.
+
+An inline handler written directly in a template cannot annotate its parameter,
+because Python has no syntax for annotating a lambda parameter. The generated
+Python the type checkers read supplies the type from this table instead, so an
+inline handler gets completion, hover and type checking without being rewritten
+as a named handler. A parameter the handler does not use is spelled `_event` and
+needs no suppression.

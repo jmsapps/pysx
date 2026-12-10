@@ -2,11 +2,13 @@
 
 import ast
 import textwrap
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
+import pysx.compiler.runtime as compiler_runtime
 from pysx.compiler.compiler import analyze, native_tag_for
+from pysx.compiler.event_payloads import delivers_snapshot, has_binding, payload_context
 from pysx.compiler.scope import ScopeIndex
 from pysx.tooling.check import diagnostics_for_source
 from pysx.tooling.quality import type_project
@@ -279,3 +281,85 @@ def test_scope_coverage_annotated_metadata_analyses_cleanly() -> None:
     )
     assert analyze(source).complete
     assert diagnostics_for_source(source) == []
+
+
+INLINE_EVENT_SOURCES = {
+    "snapshot": "from pysx import on_event, pysx",
+    "snapshot_alias": "from pysx import on_event as listen, pysx",
+    "bare_click": "from pysx import pysx",
+    "input": "from pysx import pysx",
+    "bound_input": "from pysx import pysx, signal",
+    "form": "from pysx import pysx",
+    "validation": "from pysx import pysx",
+    "custom_event": "from pysx import pysx",
+}
+
+
+@pytest.mark.parametrize(
+    ("case", "attribute", "expression", "attrs", "native", "expected"),
+    [
+        ("snapshot", "onClick", "on_event(handler)", (), True, "browser_event_payload"),
+        ("snapshot_alias", "onClick", "listen(handler)", (), True, "browser_event_payload"),
+        ("snapshot_component", "onClick", "on_event(handler)", (), False, "browser_event_payload"),
+        ("bare_click", "onClick", "handler", (), True, "no_event_payload"),
+        ("bare_focus", "onFocus", "handler", (), True, "no_event_payload"),
+        ("input", "onInput", "handler", (), True, "value_event_payload"),
+        ("change", "onChange", "handler", (), True, "value_event_payload"),
+        ("bound_input", "onInput", "handler", ("bindValue",), True, "bound_event_payload"),
+        ("bound_change", "onChange", "handler", ("bindChecked",), True, "bound_event_payload"),
+        ("bound_click", "onClick", "handler", ("bindValue",), True, "no_event_payload"),
+        ("form", "onSubmit", "handler", (), True, "form_event_payload"),
+        ("form_reset", "onReset", "handler", (), True, "form_event_payload"),
+        ("validation", "onInvalid", "handler", (), True, "validity_event_payload"),
+        ("custom_event", "onMyThing", "handler", (), True, "unknown_event_payload"),
+        ("component_prop", "onClick", "handler", (), False, None),
+        ("not_an_event", "id", "handler", (), True, None),
+    ],
+)
+def test_inline_event_payload_contract_resolves_declared_payloads(
+    case: str,
+    attribute: str,
+    expression: str,
+    attrs: tuple[str, ...],
+    native: bool,
+    expected: str | None,
+) -> None:
+    source = (
+        INLINE_EVENT_SOURCES.get(case, "from pysx import on_event, pysx")
+        + "\ndef app(handler):\n    return pysx(t'div')\n"
+    )
+    compilation = analyze(source)
+    assert compilation.complete
+    scope = compilation.calls[0].scope
+    value = cast("ast.Expr", ast.parse(expression).body[0]).value
+    resolved = payload_context(attribute, value, scope, native=native, bound=has_binding(attrs))
+    assert resolved == expected
+
+
+def test_inline_event_payload_contract_binding_alias_resolves_through_module() -> None:
+    source = (
+        "from pysx.runtime import events\nfrom pysx import pysx\n"
+        "def app(handler):\n    return pysx(t'div')\n"
+    )
+    compilation = analyze(source)
+    scope = compilation.calls[0].scope
+    value = cast("ast.Expr", ast.parse("events.on_event(handler)").body[0]).value
+    assert delivers_snapshot(value, scope)
+    assert payload_context("onClick", value, scope, native=True) == "browser_event_payload"
+
+
+def test_inline_event_payload_contract_declares_every_context() -> None:
+    contexts = {
+        name
+        for name in vars(compiler_runtime)
+        if name.endswith("_event_payload") or name == "no_event_payload"
+    }
+    assert contexts == {
+        "browser_event_payload",
+        "no_event_payload",
+        "value_event_payload",
+        "bound_event_payload",
+        "form_event_payload",
+        "validity_event_payload",
+        "unknown_event_payload",
+    }

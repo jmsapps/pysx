@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from pysx.compiler.compiler import Compilation, analyze, component_binding_identity, native_tag_for
+from pysx.compiler.event_payloads import PAYLOAD_CONTEXTS
 from pysx.compiler.parser import LiteralText
 from pysx.compiler.source_map import MappedText, Positions, SourceSpan
 from pysx.compiler.source_map import utf16_offsets as utf16_offsets
@@ -25,7 +26,7 @@ class Site(TypedDict):
     start: int
     end: int
     generated: int
-    role: Literal["component", "prop"]
+    role: Literal["component", "prop", "handler"]
     props: NotRequired[list[str]]
     native: NotRequired[bool]
     symbol: NotRequired[str]
@@ -68,6 +69,47 @@ def editor_map(source: str, projection: MappedText) -> list[tuple[int, int] | No
     return result
 
 
+def handler_sites(compilation: Compilation, projection: MappedText) -> list[Site]:
+    """Expose an inline event handler body as a site, so editors reach its typed copy.
+
+    Only a handler the projection had to type qualifies. A handler built by
+    ``on_event`` is already typed where the author wrote it, and ordinary Python in a
+    hole stays with the editor's Python language server, so neither becomes a site.
+    A qualifying copy maps character for character, which is what lets a caret
+    anywhere inside it resolve by offset.
+    """
+    source_offsets = utf16_offsets(compilation.source)
+    generated_offsets = utf16_offsets(projection.text)
+    positions = Positions(projection.text)
+    results: dict[SourceSpan, Site] = {}
+
+    for node in ast.walk(ast.parse(projection.text)):
+        if (
+            not isinstance(node, ast.Call)
+            or not isinstance(node.func, ast.Attribute)
+            or node.func.attr not in PAYLOAD_CONTEXTS
+            or len(node.args) != 1
+        ):
+            continue
+        span = positions.ast_span(node.args[0])
+
+        try:
+            origin = projection.span(span.start, span.end)
+        except ValueError:
+            continue
+
+        if origin in results or origin.end - origin.start != span.end - span.start:
+            continue
+        results[origin] = Site(
+            start=source_offsets[origin.start],
+            end=source_offsets[origin.end],
+            generated=generated_offsets[span.start],
+            role="handler",
+        )
+
+    return list(results.values())
+
+
 def sites_for(compilation: Compilation, projection: MappedText) -> list[Site]:
     targets: dict[SourceSpan, tuple[str, Literal["component", "prop"]]] = {
         reference.span: (reference.name, "component") for reference in compilation.references
@@ -97,7 +139,7 @@ def sites_for(compilation: Compilation, projection: MappedText) -> list[Site]:
         if isinstance(node, ast.Name):
             start = positions.ast_offset(node.lineno, node.col_offset)
             length = len(node.id)
-            role: Literal["component", "prop"] = "component"
+            role: Literal["component", "prop", "handler"] = "component"
         elif isinstance(node, ast.Attribute):
             span = positions.ast_span(node)
             start, length = span.end - len(node.attr), len(node.attr)
@@ -183,7 +225,9 @@ def sites_for(compilation: Compilation, projection: MappedText) -> list[Site]:
                         site["props"] = props
                         site["native"] = True
 
-    return list(results.values())
+    # Handler sites come last: a tag or prop written inside a handler body must keep
+    # its own precise site, and every consumer takes the first site covering an offset.
+    return list(results.values()) + handler_sites(compilation, projection)
 
 
 def projection_for_source(

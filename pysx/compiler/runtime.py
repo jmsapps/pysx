@@ -17,6 +17,11 @@ if TYPE_CHECKING:
 
     from pysx.reactive.reactive import Signal
     from pysx.rendering.render import Fragment
+    from pysx.runtime.events import (
+        BrowserEvent,
+        FormSubmission,
+        ValidityReport,
+    )
 
 
 @dataclass(frozen=True)
@@ -72,6 +77,28 @@ def component_result(result: Template | Fragment) -> object:
 
 def variant(value: str | Signal[str] | None) -> object:
     return value
+
+
+class EventContext[PayloadT]:
+    """Supply an inline handler the payload type its event attribute delivers.
+
+    Python cannot annotate a lambda parameter, so an inline handler is only typed
+    by the context it is written in. Calling through a context whose parameter is
+    a concrete callable makes both checkers infer the parameter, and widening the
+    result back keeps the attribute assignable.
+    """
+
+    def __call__(self, callback: Callable[[PayloadT], object]) -> Callable[[object], object]:
+        return cast("Callable[[object], object]", callback)
+
+
+browser_event_payload: EventContext[BrowserEvent] = EventContext()
+no_event_payload: EventContext[None] = EventContext()
+value_event_payload: EventContext[str | bool] = EventContext()
+bound_event_payload: EventContext[str | bool | list[str]] = EventContext()
+form_event_payload: EventContext[FormSubmission] = EventContext()
+validity_event_payload: EventContext[ValidityReport] = EventContext()
+unknown_event_payload: EventContext[object] = EventContext()
 
 
 _SOURCES: OrderedDict[str, int] = OrderedDict[str, int]()
