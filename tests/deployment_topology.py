@@ -51,6 +51,7 @@ class Deployment:
             "PYSX_PORT": str(self.port),
             "PYSX_TLS_CERT": str(directory / "cert.pem"),
             "PYSX_TLS_KEY": str(directory / "key.pem"),
+            "PYSX_PROXY_TRACE": str(ROOT / "tests/nginx_trace"),
         }
         self.overlays = (
             (str(ROOT / "tests/deploy_trace.yaml"),)

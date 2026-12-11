@@ -5,3 +5,6 @@ services:
   worker-b:
     environment:
       PYSX_TRACE_RESUME: "${PYSX_TRACE_RESUME:-}"
+  proxy:
+    volumes:
+      - ${PYSX_PROXY_TRACE:?set PYSX_PROXY_TRACE}:/etc/nginx/trace:ro

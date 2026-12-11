@@ -301,30 +301,79 @@ def test_direct_constant_template_only_import_is_retained(tmp_path: Path) -> Non
     assert b"BASE_PATH" in path.read_bytes(), "the template-only constant survives a fix pass"
 
 
-def test_ruff_version_mismatch_cli_reports_one_line_without_traceback(tmp_path: Path) -> None:
-    """A wrong Ruff version is an actionable message, not a traceback at the CLI entry."""
+def _managed_ruff(root: Path) -> Path:
+    """The path `resolve_ruff` actually searches inside a managed closure here.
+
+    `_binary_roots` searches `bin/` on POSIX and the root plus `Scripts/` on
+    Windows, and only Windows accepts a `.exe` suffix. A fixture that hardcodes
+    one layout is simply not found on the other platform, and the CLI then
+    qualifies the real Ruff beside the interpreter instead of the stub.
+    """
+    directory = root / ("Scripts" if sys.platform == "win32" else "bin")
+    directory.mkdir(parents=True)
+
+    return directory / ("ruff.exe" if sys.platform == "win32" else "ruff")
+
+
+def _quality_ruff(project: Path, managed: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "pysx.tooling.quality", "ruff", str(project)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "PYSX_MANAGED_TOOLING": str(managed)},
+    )
+
+
+def _ruff_project(tmp_path: Path) -> Path:
     project = tmp_path / "project"
     project.mkdir()
     (project / "view.py").write_text(
         "from pysx import pysx\n\nview = pysx(t\"p: 'Hello'\")\n", encoding="utf-8"
     )
-    managed = tmp_path / "managed" / "bin"
-    managed.mkdir(parents=True)
-    binary = managed / "ruff"
+
+    return project
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the stub is a shebang script, which Windows cannot execute and cannot be "
+    "fabricated as a real .exe without a compiler; the unrunnable-binary case below "
+    "covers the same CLI contract there",
+)
+def test_ruff_version_mismatch_cli_reports_one_line_without_traceback(tmp_path: Path) -> None:
+    """A wrong Ruff version is an actionable message, not a traceback at the CLI entry."""
+    project = _ruff_project(tmp_path)
+    managed = tmp_path / "managed"
+    binary = _managed_ruff(managed)
     binary.write_text(f"#!{sys.executable}\nimport sys\n\nprint('ruff 0.1.0')\n", encoding="utf-8")
     binary.chmod(0o755)
-    result = subprocess.run(
-        [sys.executable, "-m", "pysx.tooling.quality", "ruff", str(project)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "PYSX_MANAGED_TOOLING": str(managed.parent)},
-    )
+    result = _quality_ruff(project, managed)
     assert result.returncode != 0
     assert "Traceback" not in result.stderr
     assert len(result.stderr.strip().splitlines()) == 1
     assert "0.1.0" in result.stderr
     assert RUFF_REQUIREMENT in result.stderr
+
+
+def test_unrunnable_managed_ruff_cli_reports_one_line_without_traceback(tmp_path: Path) -> None:
+    """A managed Ruff that cannot be executed reports one actionable line on any platform.
+
+    The CLI must never fall through to the Ruff beside the interpreter once a
+    managed closure supplied one: a silently different version is the failure the
+    resolver exists to prevent.
+    """
+    project = _ruff_project(tmp_path)
+    managed = tmp_path / "managed"
+    binary = _managed_ruff(managed)
+    binary.write_text("not an executable\n", encoding="utf-8")
+    binary.chmod(0o644)
+    result = _quality_ruff(project, managed)
+    assert result.returncode != 0
+    assert "Traceback" not in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert "could not be run" in result.stderr
+    assert str(binary) in result.stderr
 
 
 def test_ruff_version_mismatch_cli_documented_pin_matches_the_requirement() -> None:

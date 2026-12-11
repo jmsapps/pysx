@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import json
+import logging
+import os
 import sqlite3
 import subprocess
 import sys
@@ -10,6 +12,7 @@ import time
 from contextlib import closing
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
+from unittest.mock import patch
 
 import pytest
 from ownership_topology import Client, Workers, get
@@ -714,6 +717,106 @@ def test_owner_routing_unreachable_store_fences_only_after_the_lease_lapses(
             assert cast("DurableSession[int]", session).recovery_failed
         finally:
             backend.broken = False
+            await host.close()
+
+    asyncio.run(exercise())
+
+
+def test_owner_refusal_traces_name_both_workers_and_omit_the_credential(
+    tmp_path: Path, request: pytest.FixtureRequest, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A 4010 refusal must say who refused and who the lease names, under the trace flag.
+
+    Neither end of the connection can see both: the client has only a close code
+    and the serving worker only its own identity. Without this the same symptom
+    fits a misrouted hint and a stale lease equally.
+    """
+    backend = SQLiteOwnershipStore(tmp_path / "state.db")
+    request.addfinalizer(backend.close)
+    owner = DurableSession(
+        view,
+        initial=lambda: 0,
+        codec=CODEC,
+        store=LeasedStateStore(backend, "worker-a", 5),
+        identity=IDENTITY,
+    )
+    owner.state.set(3)
+    owner.checkpoint()
+    other = LeasedStateStore(backend, "worker-b", 5)
+
+    with (
+        caplog.at_level(logging.WARNING),
+        patch.dict(os.environ, {"PYSX_TRACE_RESUME": "0"}),
+        pytest.raises(OwnerMoved),
+    ):
+        other.claim(owner.snapshot)
+    assert not [record for record in caplog.records if "Owner claim trace" in record.message]
+    caplog.clear()
+
+    with (
+        caplog.at_level(logging.WARNING),
+        patch.dict(os.environ, {"PYSX_TRACE_RESUME": "1"}),
+        pytest.raises(OwnerMoved),
+    ):
+        other.claim(owner.snapshot)
+    traced = [record for record in caplog.records if "Owner claim trace" in record.message]
+    assert len(traced) == 1
+    message = traced[0].getMessage()
+    assert "claiming=worker-b" in message
+    assert "lease=worker-a" in message
+    assert IDENTITY.session not in message
+
+
+def test_owner_routing_refusal_trace_names_the_serving_worker_and_the_asked_hint(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A refused reconstruction records serving worker, lease owner and the owner hint.
+
+    This is the 4010 a misrouted reconnect produces. The client only learns which
+    worker owns the session; the evidence that it was sent somewhere else exists
+    solely here, on the worker that refused.
+    """
+
+    async def exercise() -> None:
+        backend = SQLiteOwnershipStore(tmp_path / "state.db")
+        host = durable_host(backend)
+        runtime = host.runtime
+        probe = FakeConnection("/ws?protocol=3", [])
+        session = runtime.create_reserved(probe.request)
+        await session.runtime.update(lambda: cast("DurableSession[int]", session).state.set(4))
+        credential = runtime.recovery_token(session)
+        assert credential is not None
+        identity = cast("DurableSession[int]", session).snapshot.identity
+        runtime.release(session)
+        # Hand the lease to the other worker, which is what a reconnect after a
+        # failover finds, then ask this worker to rebuild anyway.
+        backend.acquire(cast("DurableSession[int]", session).snapshot, "worker-b", 5)
+        moved = FakeConnection("/ws?protocol=3&resume=1&owner=worker-b", [])
+
+        try:
+            with (
+                caplog.at_level(logging.WARNING),
+                patch.dict(os.environ, {"PYSX_TRACE_RESUME": "1"}),
+                pytest.raises(OwnerMoved),
+            ):
+                runtime.recover(credential, moved.request, location="/")
+            traced = [item for item in caplog.records if "Owner refusal trace" in item.message]
+            assert len(traced) == 1
+            message = traced[0].getMessage()
+            assert "serving=worker-a" in message
+            assert "lease=worker-b" in message
+            assert "asked='worker-b'" in message
+            assert identity.session not in message
+            caplog.clear()
+
+            with (
+                caplog.at_level(logging.WARNING),
+                patch.dict(os.environ, {"PYSX_TRACE_RESUME": "0"}),
+                pytest.raises(OwnerMoved),
+            ):
+                runtime.recover(credential, moved.request, location="/")
+            assert not [item for item in caplog.records if "Owner refusal trace" in item.message]
+        finally:
             await host.close()
 
     asyncio.run(exercise())

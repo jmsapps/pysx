@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
+import os
 import re
 import secrets
+import time
 from typing import TYPE_CHECKING, cast
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from pysx.runtime.durable import DurableSession
 from pysx.runtime.ownership import LeasedStateStore, OwnerMoved, OwnershipStore
@@ -31,6 +34,7 @@ if TYPE_CHECKING:
 
     from pysx.reactive.reactive import Signal
     from pysx.rendering.render import Fragment
+    from pysx.runtime.ownership import OwnerLease
     from pysx.runtime.session import Session
     from pysx.runtime.wire import JSONValue
 
@@ -46,6 +50,31 @@ def _principal_key(principal: str | None) -> str:
     )
 
     return hashlib.sha256(value).hexdigest()
+
+
+def _trace_owner_refusal[T](
+    runtime: _DurableRuntime[T], lease: OwnerLease, request: RequestContext
+) -> None:
+    """Record which worker refused, which one the lease names, and what was asked for.
+
+    A 4010 close tells a client the session moved, but not whether the proxy sent
+    it to the wrong worker or the lease itself is stale. Those are repaired in
+    different places, and only the serving worker can see both halves at once.
+    The session identity is deliberately absent: it is a recovery credential.
+    """
+
+    if os.environ.get("PYSX_TRACE_RESUME") != "1":
+        return
+    asked = parse_qs(urlsplit(request.path).query).get("owner", [""])[0]
+    logging.getLogger(__name__).warning(
+        "Owner refusal trace: serving=%s lease=%s asked=%r epoch=%d expires_in=%.3f draining=%s",
+        runtime.host.worker,
+        lease.worker,
+        asked if re.fullmatch(r"[A-Za-z0-9_-]{0,64}", asked) else "<invalid>",
+        lease.epoch,
+        lease.expires - time.time(),
+        runtime.draining,
+    )
 
 
 class _DurableRuntime[T](HTTPRuntime):
@@ -158,6 +187,8 @@ class _DurableRuntime[T](HTTPRuntime):
         lease = self.host.backend.route(identity)
 
         if lease is not None and lease.worker != self.host.worker:
+            _trace_owner_refusal(self, lease, request)
+
             raise OwnerMoved(lease.worker)
 
         if self.draining or not self.reserve():

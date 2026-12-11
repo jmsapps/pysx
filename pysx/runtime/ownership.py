@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import math
+import os
 import re
 import sqlite3
 import time
@@ -192,6 +194,17 @@ class SQLiteOwnershipStore(SQLiteStateStore):
             lease = self._lease(database, snapshot.identity)
 
             if lease is not None and lease.expires > now and lease.worker != worker:
+                # The other half of a 4010: a claim refused after the connection was
+                # already routed here. Distinguishes a stale lease from a misroute.
+                if os.environ.get("PYSX_TRACE_RESUME") == "1":
+                    logging.getLogger(__name__).warning(
+                        "Owner claim trace: claiming=%s lease=%s epoch=%d expires_in=%.3f",
+                        worker,
+                        lease.worker,
+                        lease.epoch,
+                        lease.expires - now,
+                    )
+
                 raise OwnerMoved(lease.worker)
             current = self._read(database, snapshot.identity)
 
