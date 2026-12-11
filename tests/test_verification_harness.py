@@ -134,14 +134,14 @@ def grammar_run(environment: dict[str, str], *arguments: str) -> subprocess.Comp
 def test_grammar_token_assertions() -> None:
     result = grammar_run({}, "--suite", "injection")
     assert result.returncode == 0, result.stderr
-    assert "3 fixtures, 6 assertions" in result.stdout
+    assert "3 fixtures, 16 assertions" in result.stdout
     assert "GRAMMAR VERIFICATION PASSED: injection" in result.stdout
 
 
 def test_grammar_mutated_injection(tmp_path: Path) -> None:
     source = (ROOT / "editor/syntaxes/pysx.injection.tmLanguage.json").read_text()
     mutation = tmp_path / "mutation.json"
-    mutation.write_text(source.replace("support.class.component.pysx", "support.class.broken"))
+    mutation.write_text(source.replace("entity.name.type.class.pysx", "entity.name.type.broken"))
     result = grammar_run({"PYSX_INJECTION_GRAMMAR": str(mutation)})
     assert result.returncode != 0
     assert "scope assertion failed" in result.stderr

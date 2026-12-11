@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from itertools import pairwise
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -21,7 +23,6 @@ from pysx.tooling.lsp.workspace import position
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 SOURCE = '''from pysx import pysx
 
@@ -550,3 +551,111 @@ def test_editor_surface_structural_features_answer_for_every_open_buffer(
     for path in (first, second):
         assert client.request("textDocument/documentSymbol", document(path))
         assert client.request("textDocument/foldingRange", document(path))
+
+
+MARKUP_THEME_CATEGORIES = {
+    "type": "pysx.markup.type",
+    "class": "pysx.markup.class",
+    "property": "pysx.markup.property",
+    "keyword": "pysx.markup.keyword",
+    "variable": "pysx.markup.variable",
+    "string": "pysx.markup.string",
+}
+
+
+def _decorated(
+    instance: Client, path: Path, source: str
+) -> list[tuple[str, str, tuple[int, int, int, int]]]:
+    result = cast("dict[str, Any]", instance.request("pysx/markupTokens", document(path)))
+    found: list[tuple[str, str, tuple[int, int, int, int]]] = []
+
+    for token in cast("list[dict[str, Any]]", result["tokens"]):
+        target = cast("dict[str, dict[str, int]]", token["range"])
+        start, end = target["start"], target["end"]
+        line = source.splitlines()[start["line"]].encode("utf-16-le")
+        text = line[start["character"] * 2 : end["character"] * 2].decode("utf-16-le")
+        found.append(
+            (
+                text,
+                cast("str", token["kind"]),
+                (start["line"], start["character"], end["line"], end["character"]),
+            )
+        )
+
+    return found
+
+
+def test_markup_theme_categories_agree_for_direct_literals_and_resolved_markup(
+    tmp_path: Path,
+) -> None:
+    instance = Client(tmp_path, options={"markupHighlighting": "decorations"})
+    path = tmp_path / "view.py"
+    source = (
+        "from pysx import Fragment, pysx\n"
+        "\n"
+        "def Card() -> Fragment:\n"
+        "    return pysx(t'p: \"card\"')\n"
+        "\n"
+        "card = Card\n"
+        "shared = t'section(id=\"shell\"): {card}'\n"
+        "resolved = pysx(shared)\n"
+        "literal = pysx(t'div(class=\"row\"); card')\n"
+    )
+
+    try:
+        instance.open(path, source)
+        found = _decorated(instance, path, source)
+        categories = {(text, kind) for text, kind, _ in found}
+        # The shared template is decorated whole; the direct literal keeps TextMate
+        # except for the lowercase component only binding resolution can classify.
+        assert ("section", "type") in categories
+        assert ("id", "property") in categories
+        assert ('"shell"', "string") in categories
+        assert ("card", "class") in categories
+        # Parity: the same construct never changes category between the two surfaces.
+        assert {kind for text, kind, _ in found if text == "card"} == {"class"}
+        assert not any(text == "div" for text, _, _ in found)
+        assert not any(text == "class" for text, _, _ in found)
+        # Punctuation is never decorated, so colons keep the editor foreground.
+        assert not any(text.strip() in {":", ";"} for text, _, _ in found)
+
+        for text, _, (start_line, start_character, end_line, end_character) in found:
+            line = source.splitlines()[start_line]
+            assert start_line == end_line
+            assert line[start_character:end_character] == text
+    finally:
+        instance.close()
+
+
+def test_markup_theme_categories_resolve_through_contributed_theme_colors(
+    tmp_path: Path,
+) -> None:
+    manifest = json.loads((Path(__file__).parent.parent / "editor/package.json").read_text())
+    contributes = cast("dict[str, Any]", manifest["contributes"])
+    colors = {
+        cast("str", item["id"]): cast("dict[str, str]", item["defaults"])
+        for item in cast("list[dict[str, Any]]", contributes["colors"])
+    }
+    assert "editor.tokenColorCustomizations" not in contributes["configurationDefaults"]
+
+    for kind, identifier in MARKUP_THEME_CATEGORIES.items():
+        assert identifier in colors, kind
+
+        for variant, value in colors[identifier].items():
+            assert not value.startswith("#"), f"{identifier} {variant} is hard-coded: {value}"
+    assert colors["pysx.markup.class"]["dark"] == "symbolIcon.classForeground"
+    assert colors["pysx.markup.type"]["dark"] == "symbolIcon.keywordForeground"
+    assert colors["pysx.markup.property"]["dark"] == "symbolIcon.variableForeground"
+    assert colors["pysx.markup.class"]["dark"] != colors["pysx.markup.type"]["dark"]
+
+    instance = Client(tmp_path, options={"markupHighlighting": "decorations"})
+    path = tmp_path / "view.py"
+    source = 'from pysx import pysx\nshared = t\'ul(class="list"): "item"\'\nview = pysx(shared)\n'
+
+    try:
+        instance.open(path, source)
+        kinds = {kind for _, kind, _ in _decorated(instance, path, source)}
+        assert kinds
+        assert kinds <= set(MARKUP_THEME_CATEGORIES)
+    finally:
+        instance.close()

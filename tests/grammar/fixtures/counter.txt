@@ -7,6 +7,8 @@ def app():
             "Count: "; {count}
             Action(type="button", onClick={(lambda e: count.set(1))}):
                 "Increment"
+            div(class="row"):
+                span: "Total"
     """,
         themes=themes,
         namespace={"Page": factory(option=True), "Action": Action},

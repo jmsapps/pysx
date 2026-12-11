@@ -108,7 +108,7 @@ test("markup refresh retains decorations until a current response replaces them"
   assert.equal(timers.size, 0);
 });
 
-test("component colouring is green, theme-aware and never emboldened", () => {
+test("markup colouring is theme-resolved and never emboldened", () => {
   const options = [];
   const vscode = {
     ThemeColor: class { constructor(id) { this.id = id; } },
@@ -148,17 +148,27 @@ test("component colouring is green, theme-aware and never emboldened", () => {
     "component decorations are registered");
 
   const manifest = JSON.parse(readFileSync(path.join(__dirname, "../package.json"), "utf8"));
-  const colour = manifest.contributes.colors.find((item) => item.id === "pysx.markup.class");
-  const rule = manifest.contributes.configurationDefaults["editor.tokenColorCustomizations"]
-    .textMateRules.find((item) => item.scope === "support.class.component.pysx");
-  assert.equal(rule.settings.fontStyle, undefined, "the TextMate rule forces no weight");
-  assert.equal(colour.defaults.dark, rule.settings.foreground,
-    "both surfaces agree on the default dark green");
-  const distinct = new Set(Object.values(colour.defaults));
-  assert(distinct.size > 1, "the component colour is theme-aware rather than one hard-coded value");
-  for (const value of distinct) {
-    assert.match(value, /^#[0-9A-Fa-f]{6}$/, `an explicit colour: ${value}`);
-    const [r, g, b] = [1, 3, 5].map((index) => parseInt(value.slice(index, index + 2), 16));
-    assert(g > r && g > b, `${value} is green rather than teal or blue`);
+  // Every default is a reference the active theme resolves. A literal here is the
+  // defect: it would survive a theme switch and outrank the user's own customisation.
+  const categories = {
+    "pysx.markup.type": "symbolIcon.keywordForeground",
+    "pysx.markup.class": "symbolIcon.classForeground",
+    "pysx.markup.property": "symbolIcon.variableForeground",
+  };
+  for (const [id, reference] of Object.entries(categories)) {
+    const colour = manifest.contributes.colors.find((item) => item.id === id);
+    assert(colour, `${id} is contributed`);
+    for (const [variant, value] of Object.entries(colour.defaults)) {
+      assert.equal(value, reference, `${id} ${variant} references ${reference}`);
+    }
   }
+  assert.notEqual(categories["pysx.markup.class"], categories["pysx.markup.type"],
+    "native and custom component decorations stay distinguishable");
+  for (const colour of manifest.contributes.colors) {
+    for (const value of Object.values(colour.defaults)) {
+      assert(!value.startsWith("#"), `${colour.id} carries no hard-coded colour: ${value}`);
+    }
+  }
+  assert(!("editor.tokenColorCustomizations" in manifest.contributes.configurationDefaults),
+    "no shipped TextMate token colour defaults");
 });

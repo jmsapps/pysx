@@ -103,25 +103,33 @@ Highlighting applies at literal call sites, including calls where a formatter pu
 the opening t-string on the next line. TextMate grammars do not follow variables or dataflow.
 Diagnostics refresh when a file opens or is saved, rather than as you type.
 
-### Component colours
+### Markup colours
 
-Component tags are green and never emboldened, for both uppercase and lowercase
-bindings. Two surfaces colour them, and both are overridable.
+Markup takes its colours from the active theme. Custom component tags are a
+class/type token, native tags a keyword, attribute names a readwrite variable,
+and colons punctuation that falls back to the editor foreground. Switching
+themes recolours markup, and no colour is hardcoded into the extension.
 
-Uppercase tags in direct literals come from the injection grammar. Override the
-TextMate scope in your own settings:
+Two surfaces colour markup, and both are overridable.
+
+Tags in direct literals come from the injection grammar. Override a TextMate
+scope in your own settings:
 
 ```json
 "editor.tokenColorCustomizations": {
   "textMateRules": [
-    { "scope": "support.class.component.pysx", "settings": { "foreground": "#2EA043" } }
+    { "scope": "entity.name.type.class.pysx", "settings": { "foreground": "#2EA043" } }
   ]
 }
 ```
 
-Lowercase, binding-aware component names are decorated by the extension and follow
-the `pysx.markup.class` theme colour, which has separate dark, light and high
-contrast defaults. Override it per theme:
+The scopes are `entity.name.type.class.pysx`, `keyword.other.pysx`,
+`variable.other.readwrite.pysx` and `punctuation.section.block.pysx`.
+
+Markup the grammar cannot reach — shared templates and lowercase, binding-aware
+component names — is decorated by the extension and follows the `pysx.markup.*`
+theme colours, which default to the matching symbol icon colours. Override one
+per theme:
 
 ```json
 "workbench.colorCustomizations": {
@@ -129,7 +137,7 @@ contrast defaults. Override it per theme:
 }
 ```
 
-Setting `fontStyle` on the TextMate scope restores bold if you prefer it.
+Setting `fontStyle` on a TextMate scope adds bold or italic if you prefer it.
 
 See the [template grammar](https://github.com/jmsapps/pysx/blob/master/docs/GRAMMAR.md)
 for authoring rules and

@@ -222,7 +222,7 @@
       "end": "\"|(?=$)",
       "beginCaptures": {
         "1": {
-          "name": "entity.other.attribute-name.pysx"
+          "name": "variable.other.readwrite.pysx"
         },
         "2": {
           "name": "keyword.operator.assignment.pysx"
@@ -353,7 +353,7 @@
       "match": "(?:^|\\G|(?<=;))\\s*([A-Z][A-Za-z0-9_]*)\\b",
       "captures": {
         "1": {
-          "name": "support.class.component.pysx"
+          "name": "entity.name.type.class.pysx"
         }
       }
     },
@@ -378,7 +378,7 @@
           "match": "\\b([A-Za-z_][A-Za-z0-9_-]*)\\s*(=)",
           "captures": {
             "1": {
-              "name": "entity.other.attribute-name.pysx"
+              "name": "variable.other.readwrite.pysx"
             },
             "2": {
               "name": "keyword.operator.assignment.pysx"
@@ -475,7 +475,7 @@
       "match": "(?:^|\\G|(?<=;))\\s*(?!if\\b|elif\\b|else\\b|for\\b|match\\b|case\\b|let\\b|set\\b|discard\\b)([a-z_][A-Za-z0-9_-]*)\\b",
       "captures": {
         "1": {
-          "name": "entity.name.tag.pysx"
+          "name": "keyword.other.pysx"
         }
       }
     },
