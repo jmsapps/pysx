@@ -64,13 +64,13 @@ try {
     tokens += result.length;
     if (fixture === "tutorial_website") {
       for (const word of ["article", "section", "h1", "h2", "h3", "pre", "details", "summary", "nav", "ol"]) {
-        check(result.some(token => token.text === word && token.scopes.includes("entity.name.tag.pysx")), `actual course native ${word}`);
+        check(result.some(token => token.text === word && token.scopes.includes("keyword.other.pysx")), `actual course native ${word}`);
       }
       for (const word of ["Navigation", "Paragraphs", "Button", "CodeBlock"]) {
-        check(result.some(token => token.text === word && token.scopes.includes("support.class.component.pysx")), `actual course component ${word}`);
+        check(result.some(token => token.text === word && token.scopes.includes("entity.name.type.class.pysx")), `actual course component ${word}`);
       }
       for (const word of ["data-lesson", "onClick", "class", "position"]) {
-        check(result.some(token => token.text === word && token.scopes.includes("entity.other.attribute-name.pysx")), `actual course attribute ${word}`);
+        check(result.some(token => token.text === word && token.scopes.includes("variable.other.readwrite.pysx")), `actual course attribute ${word}`);
       }
       for (const word of ["lesson", "revision", "generation", "router"]) {
         check(result.some(token => token.text === word && token.scopes.includes("meta.embedded.inline.python")), `actual course expression ${word}`);
@@ -82,9 +82,9 @@ try {
     }
     if (fixture === "corpus_executable") {
       const exact = (word, scope) => check(result.some(token => token.text === word && token.scopes.includes(scope)), `corpus ${word}: ${scope}`);
-      for (const word of ["Page", "Title", "Observer", "Action"]) exact(word, "support.class.component.pysx");
-      exact("input", "entity.name.tag.pysx");
-      for (const word of ["id", "readOnly", "ariaLabel", "dataTone"]) exact(word, "entity.other.attribute-name.pysx");
+      for (const word of ["Page", "Title", "Observer", "Action"]) exact(word, "entity.name.type.class.pysx");
+      exact("input", "keyword.other.pysx");
+      for (const word of ["id", "readOnly", "ariaLabel", "dataTone"]) exact(word, "variable.other.readwrite.pysx");
       for (const word of ["visible", "locked", "rows", "tone"]) exact(word, "meta.embedded.inline.python");
       for (const word of ["if", "for"]) exact(word, "keyword.control.conditional.pysx");
       for (const word of ["in", "key"]) exact(word, "keyword.control.loop.pysx");
@@ -96,9 +96,9 @@ try {
       // Direct literal markup remains TextMate-owned. Statically resolved
       // templates and renderer aliases are handled by resident decorations;
       // grammar injection must not guess their dataflow or leak into Python.
-      for (const word of ["ul", "li"]) check(result.some(token => token.text === word && token.scopes.includes("entity.name.tag.pysx")), `client native tag ${word}`);
-      check(result.some(token => token.text === "Card" && token.scopes.includes("support.class.component.pysx")), "client component tag");
-      for (const word of ["class", "id", "title"]) check(result.some(token => token.text === word && token.scopes.includes("entity.other.attribute-name.pysx")), `client attribute ${word}`);
+      for (const word of ["ul", "li"]) check(result.some(token => token.text === word && token.scopes.includes("keyword.other.pysx")), `client native tag ${word}`);
+      check(result.some(token => token.text === "Card" && token.scopes.includes("entity.name.type.class.pysx")), "client component tag");
+      for (const word of ["class", "id", "title"]) check(result.some(token => token.text === word && token.scopes.includes("variable.other.readwrite.pysx")), `client attribute ${word}`);
       for (const word of ["list", "first", "row"]) check(result.some(token => token.text === word && token.scopes.includes("string.quoted.double.pysx")), `client value ${word}`);
       for (const word of ["if", "elif", "else", "for"]) check(result.some(token => token.text.trim() === word && token.scopes.includes("keyword.control.conditional.pysx")), `client keyword ${word}`);
       for (const word of ["flag", "mode", "items", "item", "label"]) check(result.some(token => token.text === word && token.scopes.includes("meta.embedded.inline.python")), `client interpolation ${word}`);
@@ -119,17 +119,17 @@ try {
       for (const word of ["hreff", "data-note", "title", "onClick"]) {
         const row = lines.findIndex(line => line.includes(word));
         const start = lines[row].indexOf(word);
-        check(result.some(token => token.line === row && token.start === start && token.text === word && token.scopes.includes("entity.other.attribute-name.pysx")), `exact advisory attribute ${word}`);
+        check(result.some(token => token.line === row && token.start === start && token.text === word && token.scopes.includes("variable.other.readwrite.pysx")), `exact advisory attribute ${word}`);
       }
       for (const word of ["value", "other", "handler"]) check(result.some(token => token.text === word && token.scopes.includes("meta.embedded.inline.python")), `diagnostic Python ${word}`);
-      check(result.some(token => token.text === "button" && token.scopes.includes("entity.name.tag.pysx")), "diagnostic native tag");
+      check(result.some(token => token.text === "button" && token.scopes.includes("keyword.other.pysx")), "diagnostic native tag");
       const sentinel = result.find(token => token.text.includes("AFTER_SENTINEL"));
       check(sentinel && !sentinel.scopes.some(scope => scope.includes("pysx")), "diagnostic scopes do not leak");
       continue;
     }
     if (fixture === "fallback_empty") {
-      for (const word of ["Boundary", "Card", "Action", "Description"]) check(result.some(token => token.text === word && token.scopes.includes("support.class.component.pysx")), `recovery component ${word}`);
-      for (const word of ["role", "onClick", "id"]) check(result.some(token => token.text === word && token.scopes.includes("entity.other.attribute-name.pysx")), `recovery attribute ${word}`);
+      for (const word of ["Boundary", "Card", "Action", "Description"]) check(result.some(token => token.text === word && token.scopes.includes("entity.name.type.class.pysx")), `recovery component ${word}`);
+      for (const word of ["role", "onClick", "id"]) check(result.some(token => token.text === word && token.scopes.includes("variable.other.readwrite.pysx")), `recovery attribute ${word}`);
       for (const word of ["info", "reset", "empty", "empty_message"]) check(result.some(token => token.text === word && token.scopes.includes("meta.embedded.inline.python")), `recovery Python ${word}`);
       check(result.some(token => token.text.trim() === "if" && token.scopes.includes("keyword.control.conditional.pysx")), "empty conditional");
       const sentinel = result.find(token => token.text.includes("AFTER_SENTINEL"));
@@ -137,10 +137,10 @@ try {
       continue;
     }
     if (fixture === "keyed_identity") {
-      for (const word of ["table", "tbody", "tr", "td", "input", "span", "select", "option", "svg", "text"]) check(result.some(token => token.text === word && token.scopes.includes("entity.name.tag.pysx")), `keyed native ${word}`);
+      for (const word of ["table", "tbody", "tr", "td", "input", "span", "select", "option", "svg", "text"]) check(result.some(token => token.text === word && token.scopes.includes("keyword.other.pysx")), `keyed native ${word}`);
       for (const word of ["in", "key"]) check(result.some(token => token.text.trim() === word && token.scopes.includes("keyword.control.loop.pysx")), `keyed loop ${word}`);
       check(result.some(token => token.text.trim() === "for" && token.scopes.includes("keyword.control.conditional.pysx")), "keyed for keyword");
-      for (const word of ["ref", "bindValue", "value"]) check(result.some(token => token.text === word && token.scopes.includes("entity.other.attribute-name.pysx")), `keyed attribute ${word}`);
+      for (const word of ["ref", "bindValue", "value"]) check(result.some(token => token.text === word && token.scopes.includes("variable.other.readwrite.pysx")), `keyed attribute ${word}`);
       for (const word of ["rows", "draft", "children", "field"]) check(result.some(token => token.text === word && token.scopes.includes("meta.embedded.inline.python")), `keyed Python ${word}`);
       const sentinel = result.find(token => token.text.includes("AFTER_SENTINEL"));
       check(sentinel && !sentinel.scopes.some(scope => scope.includes("pysx")), "keyed scopes do not leak");
@@ -156,29 +156,29 @@ try {
         return result.find(token => token.line === row && token.start <= column && token.end > column);
       };
       const scoped = (marker, word, occurrence, scope) => check(at(marker, word, occurrence)?.scopes.includes(scope), `${marker}: ${word}/${occurrence}: ${scope}`);
-      scoped('h2: "Live"', "h2", 0, "entity.name.tag.pysx");
-      for (const occurrence of [0, 1]) scoped('h2: "Live"', "Break", occurrence, "support.class.component.pysx");
+      scoped('h2: "Live"', "h2", 0, "keyword.other.pysx");
+      for (const occurrence of [0, 1]) scoped('h2: "Live"', "Break", occurrence, "entity.name.type.class.pysx");
       for (const occurrence of [0, 1, 2]) scoped('h2: "Live"', ";", occurrence, "punctuation.terminator.pysx");
       scoped('h2: "Live"', ":", 0, "punctuation.section.block.pysx");
-      for (const occurrence of [0, 1]) scoped("br;; br;", "br", occurrence, "entity.name.tag.pysx");
-      scoped('Icon(name=', "Icon", 0, "support.class.component.pysx");
-      scoped('Icon(name=', "name", 0, "entity.other.attribute-name.pysx");
+      for (const occurrence of [0, 1]) scoped("br;; br;", "br", occurrence, "keyword.other.pysx");
+      scoped('Icon(name=', "Icon", 0, "entity.name.type.class.pysx");
+      scoped('Icon(name=', "name", 0, "variable.other.readwrite.pysx");
       scoped('Icon(name=', ";", 0, "string.quoted.double.pysx");
-      scoped('Icon(name=', "span", 0, "entity.name.tag.pysx");
-      scoped('"Label";', "br", 0, "entity.name.tag.pysx");
-      scoped('"Label";', "span", 0, "entity.name.tag.pysx");
+      scoped('Icon(name=', "span", 0, "keyword.other.pysx");
+      scoped('"Label";', "br", 0, "keyword.other.pysx");
+      scoped('"Label";', "span", 0, "keyword.other.pysx");
       for (const occurrence of [0, 1]) scoped("p: {value};", "Component", occurrence, "meta.embedded.inline.python");
       scoped("p: {value};", "other", 0, "meta.embedded.inline.python");
       scoped('title="quoted;', "br", 0, "string.quoted.double.pysx");
       scoped('onClick={', "handler", 0, "meta.embedded.inline.python");
-      scoped("); br", "br", 0, "entity.name.tag.pysx");
+      scoped("); br", "br", 0, "keyword.other.pysx");
       scoped('escaped', "br", 0, "string.quoted.double.pysx");
       scoped('escaped', "Card", 0, "string.quoted.double.pysx");
-      scoped('escaped', "br", 1, "entity.name.tag.pysx");
-      for (const name of ["_lower", "lower"]) scoped("_lower; lower", name, name === "lower" ? 1 : 0, "entity.name.tag.pysx");
-      scoped('inline =', "br", 0, "entity.name.tag.pysx");
-      scoped('inline =', "Break", 0, "support.class.component.pysx");
-      scoped('inline =', "br", 1, "entity.name.tag.pysx");
+      scoped('escaped', "br", 1, "keyword.other.pysx");
+      for (const name of ["_lower", "lower"]) scoped("_lower; lower", name, name === "lower" ? 1 : 0, "keyword.other.pysx");
+      scoped('inline =', "br", 0, "keyword.other.pysx");
+      scoped('inline =', "Break", 0, "entity.name.type.class.pysx");
+      scoped('inline =', "br", 1, "keyword.other.pysx");
       const sentinel = at("AFTER_SENTINEL", "AFTER_SENTINEL");
       check(sentinel && !sentinel.scopes.some(scope => scope.includes("pysx") || scope.includes("function-call")), "inline siblings do not leak scopes");
       continue;
@@ -206,9 +206,9 @@ try {
         check(result.some(token => token.text.trim() === word && token.scopes.includes("keyword.control.conditional.pysx")), `example ${word}`);
       }
       for (const word of ["TemplatePage", "Action", "GroupPanel", "GroupHeading", "Break"]) {
-        check(result.some(token => token.text === word && token.scopes.includes("support.class.component.pysx")), `example bare ${word}`);
+        check(result.some(token => token.text === word && token.scopes.includes("entity.name.type.class.pysx")), `example bare ${word}`);
       }
-      check(result.some(token => token.text === "title" && token.scopes.includes("entity.other.attribute-name.pysx")), "example multiline attrs");
+      check(result.some(token => token.text === "title" && token.scopes.includes("variable.other.readwrite.pysx")), "example multiline attrs");
       check(result.some(token => token.text.trim() === "tooltip" && token.scopes.includes("meta.embedded.inline.python")), "example Python attr");
       check(result.some(token => token.text.trim() === "snapshots" && token.scopes.includes("meta.embedded.inline.python")), "example snapshot hole");
       check(result.some(token => token.text === "each_indexed" && token.scopes.includes("meta.embedded.inline.python")), "example inline helper");
@@ -216,10 +216,10 @@ try {
       const inlineRow = lines.findIndex(line => line.includes('GroupHeading(id="live-heading")'));
       check(inlineRow >= 0, "example inline heading row exists");
       const breaks = result.filter(token => token.line === inlineRow && token.text === "Break");
-      check(breaks.length === 2 && breaks.every(token => token.scopes.includes("support.class.component.pysx")), "both styled break sibling occurrences");
-      check(result.some(token => token.line === inlineRow && token.text === "Action" && token.scopes.includes("support.class.component.pysx")), "later sibling action tag");
+      check(breaks.length === 2 && breaks.every(token => token.scopes.includes("entity.name.type.class.pysx")), "both styled break sibling occurrences");
+      check(result.some(token => token.line === inlineRow && token.text === "Action" && token.scopes.includes("entity.name.type.class.pysx")), "later sibling action tag");
       const handlerRow = lines.findIndex(line => line.includes("onClick={advance_heading}"));
-      check(result.some(token => token.line === handlerRow && token.text === "onClick" && token.scopes.includes("entity.other.attribute-name.pysx")), "later sibling handler attribute");
+      check(result.some(token => token.line === handlerRow && token.text === "onClick" && token.scopes.includes("variable.other.readwrite.pysx")), "later sibling handler attribute");
       check(result.filter(token => token.line === inlineRow && token.text === ";" && token.scopes.includes("punctuation.terminator.pysx")).length === 3, "example sibling separators");
       continue;
     }
@@ -227,8 +227,8 @@ try {
       for (const word of ["if", "elif", "else", "for", "match", "case", "let", "set", "discard"]) {
         check(result.some(token => token.text.trim() === word && token.scopes.includes("keyword.control.conditional.pysx")), `${word}: control keyword`);
       }
-      check(result.some(token => token.text === "Card" && token.scopes.includes("support.class.component.pysx")), "bare component tag");
-      check(result.some(token => token.text === "title" && token.scopes.includes("entity.other.attribute-name.pysx")), "multiline attribute");
+      check(result.some(token => token.text === "Card" && token.scopes.includes("entity.name.type.class.pysx")), "bare component tag");
+      check(result.some(token => token.text === "title" && token.scopes.includes("variable.other.readwrite.pysx")), "multiline attribute");
       check(result.some(token => token.text.includes("single quoted") && token.scopes.includes("string.quoted.single.pysx")), "single template/text quotes");
       check(result.some(token => token.text.includes("braces") && token.scopes.includes("string.quoted.double.pysx")), "literal braces stay text");
       check(result.some(token => token.text.trim() === "defer" && token.scopes.includes("meta.embedded.inline.python")), "deferred expression returns to Python");
@@ -246,11 +246,11 @@ try {
         ["min-height", "support.type.property-name.css"],
         ["opacity", "support.type.property-name.css"],
         ["@media", "keyword.control.at-rule.css"],
-        ["label", "entity.other.attribute-name.pysx"],
+        ["label", "variable.other.readwrite.pysx"],
         ["Child", "string.quoted.double.pysx"],
       ]) check(result.some(token => token.text.includes(value) && token.scopes.includes(scope)), `${value}: ${scope}`);
       for (const value of ["TreePanel", "Card"]) {
-        check(result.some(token => token.text === value && token.scopes.includes("support.class.component.pysx")), `${value}: literal component tag`);
+        check(result.some(token => token.text === value && token.scopes.includes("entity.name.type.class.pysx")), `${value}: literal component tag`);
       }
       check(result.some(token => token.text.trim() === "shared" && token.scopes.includes("meta.embedded.inline.python")), "attribute expression tag returns to Python");
       check(result.some(token => token.text === "use" && token.scopes.includes("source.python") && !token.scopes.some(scope => scope.includes("pysx"))), "use references remain Python");
@@ -292,7 +292,7 @@ try {
         ["calc", "support.function.css.pysx"],
         ["solid", "support.constant.property-value.css.pysx"],
         ["CSS_COMMENT", "comment.block.css"],
-        ["Panel", "support.class.component.pysx"],
+        ["Panel", "entity.name.type.class.pysx"],
       ]) {
         check(result.some(token => token.text.includes(value) && token.scopes.includes(scope)), `${value}: ${scope}`);
       }
@@ -306,16 +306,41 @@ try {
       !result.slice(terminator).some((token) => token.scopes.some((scope) => scope.includes("pysx"))),
       `${fixture}: no scope leakage`);
     if (fixture === "counter") {
-      for (const [value, scope] of [["Page", "support.class.component.pysx"], ["onClick", "entity.other.attribute-name.pysx"]]) {
+      // Each construct carries the category a theme resolves, so switching themes
+      // recolours markup and a user token customisation reaches it.
+      for (const [value, scope] of [
+        ["Page", "entity.name.type.class.pysx"],
+        ["Action", "entity.name.type.class.pysx"],
+        ["div", "keyword.other.pysx"],
+        ["span", "keyword.other.pysx"],
+        ["onClick", "variable.other.readwrite.pysx"],
+        ["id", "variable.other.readwrite.pysx"],
+        ["class", "variable.other.readwrite.pysx"],
+      ]) {
         check(result.some((token) => token.text === value && token.scopes.includes(scope)), `${value}: ${scope}`);
       }
+      const colons = result.filter((token) => token.text === ":" &&
+        token.scopes.some((scope) => scope.startsWith("punctuation.") && scope.endsWith(".pysx")));
+      check(colons.length >= 3, "block colons stay punctuation the editor foreground resolves");
+      // Boundaries are unchanged: a renamed category must not widen or narrow a span.
+      for (const [value, scope] of [["container", "string.quoted.double.pysx"], ["Increment", "string.quoted.double.pysx"]]) {
+        const token = result.find((item) => item.text.includes(value));
+        check(token && token.scopes.includes(scope) && token.text.trim().replace(/^"|"$/g, "") === value,
+          `${value}: unchanged ${scope} boundary`);
+      }
       check(result.some((token) => token.text.trim() === "count" && token.scopes.some((scope) => scope.includes("meta.embedded.inline.python"))), "hole body returns to Python");
+      const manifest = JSON.parse(readFileSync(new URL("../../editor/package.json", import.meta.url), "utf8"));
+      const defaults = manifest.contributes.configurationDefaults;
+      check(!("editor.tokenColorCustomizations" in defaults),
+        "the extension ships no TextMate token colour defaults");
+      check(!JSON.stringify(defaults).includes("foreground"),
+        "no packaged configuration default carries a literal foreground");
     }
     if (fixture === "composition") {
       for (const name of ["Panel", "Branch"]) {
-        check(result.some(token => token.text === name && token.scopes.includes("support.class.component.pysx")), `${name}: callable component scope`);
+        check(result.some(token => token.text === name && token.scopes.includes("entity.name.type.class.pysx")), `${name}: callable component scope`);
       }
-      check(result.some(token => token.text === "node" && token.scopes.includes("entity.other.attribute-name.pysx")), "component prop scope");
+      check(result.some(token => token.text === "node" && token.scopes.includes("variable.other.readwrite.pysx")), "component prop scope");
       check(result.some(token => token.text.trim() === "children" && token.scopes.includes("meta.embedded.inline.python")), "caller children hole uses Python scope");
       check(result.filter(token => token.line === 10).every(token => !token.scopes.some(scope => scope.includes("pysx"))), "explicit namespace retains Python scope");
     }

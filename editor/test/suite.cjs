@@ -65,7 +65,31 @@ exports.run = async function () {
     assert(!result.proof.sys_path.some(
       (item) => item === checkout || item.startsWith(checkout + path.sep)),
       "no checkout import path");
-    console.log("PYSX EDITOR CASES PASSED: 3 (portable activation, installed isolated stdio initialize, clean shutdown)");
+    // Colour defaults travel in the packaged manifest. A literal foreground here
+    // would outrank the active theme and the user's own token customisation.
+    const packagedManifest = process.env.PYSX_EDITOR_PACKAGED_MANIFEST;
+    assert(packagedManifest && fs.existsSync(packagedManifest), "shipped manifest extracted from its VSIX");
+    const contributes = JSON.parse(fs.readFileSync(packagedManifest, "utf8")).contributes;
+    assert(!("editor.tokenColorCustomizations" in contributes.configurationDefaults),
+      "packaged configuration defaults ship no TextMate token colours");
+    assert(!JSON.stringify(contributes.configurationDefaults).includes("foreground"),
+      "no packaged configuration default carries a literal foreground");
+    for (const colour of contributes.colors) {
+      for (const [variant, value] of Object.entries(colour.defaults)) {
+        assert(/^[a-zA-Z]/.test(value), `${colour.id} ${variant} is a theme reference, not ${value}`);
+      }
+    }
+    assert.notEqual(
+      contributes.colors.find((item) => item.id === "pysx.markup.class").defaults.dark,
+      contributes.colors.find((item) => item.id === "pysx.markup.type").defaults.dark,
+      "packaged native and custom component colours stay distinguishable");
+    const grammar = JSON.parse(fs.readFileSync(path.join(path.dirname(packagedManifest),
+      contributes.grammars[0].path), "utf8"));
+    for (const scope of ["entity.name.type.class.pysx", "keyword.other.pysx",
+      "variable.other.readwrite.pysx"]) {
+      assert(JSON.stringify(grammar).includes(`"${scope}"`), `packaged grammar uses ${scope}`);
+    }
+    console.log("PYSX EDITOR CASES PASSED: 4 (portable activation, installed isolated stdio initialize, clean shutdown, theme-resolved colour contributions)");
     return;
   }
 

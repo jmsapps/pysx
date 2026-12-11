@@ -28,8 +28,8 @@
   "contributes": {
     "colors": [
       { "id": "pysx.markup.type", "description": "Resolved native markup tags outside literal calls.", "defaults": { "dark": "symbolIcon.keywordForeground", "light": "symbolIcon.keywordForeground", "highContrast": "symbolIcon.keywordForeground" } },
-      { "id": "pysx.markup.class", "description": "Resolved markup component tags, including lowercase components in direct literals.", "defaults": { "dark": "#2EA043", "light": "#1A7F37", "highContrast": "#89D185" } },
-      { "id": "pysx.markup.property", "description": "Resolved markup attribute names outside literal calls.", "defaults": { "dark": "symbolIcon.propertyForeground", "light": "symbolIcon.propertyForeground", "highContrast": "symbolIcon.propertyForeground" } },
+      { "id": "pysx.markup.class", "description": "Resolved markup component tags, including lowercase components in direct literals.", "defaults": { "dark": "symbolIcon.classForeground", "light": "symbolIcon.classForeground", "highContrast": "symbolIcon.classForeground" } },
+      { "id": "pysx.markup.property", "description": "Resolved markup attribute names outside literal calls.", "defaults": { "dark": "symbolIcon.variableForeground", "light": "symbolIcon.variableForeground", "highContrast": "symbolIcon.variableForeground" } },
       { "id": "pysx.markup.keyword", "description": "Resolved markup control keywords outside literal calls.", "defaults": { "dark": "symbolIcon.keywordForeground", "light": "symbolIcon.keywordForeground", "highContrast": "symbolIcon.keywordForeground" } },
       { "id": "pysx.markup.variable", "description": "Resolved markup binding names outside literal calls.", "defaults": { "dark": "symbolIcon.variableForeground", "light": "symbolIcon.variableForeground", "highContrast": "symbolIcon.variableForeground" } },
       { "id": "pysx.markup.string", "description": "Resolved markup quoted values outside literal calls.", "defaults": { "dark": "symbolIcon.stringForeground", "light": "symbolIcon.stringForeground", "highContrast": "symbolIcon.stringForeground" } }
@@ -107,94 +107,6 @@
     "configurationDefaults": {
       "files.exclude": {
         "**/_pysx_revision_*": true
-      },
-      "editor.tokenColorCustomizations": {
-        "textMateRules": [
-          {
-            "scope": "support.function.css.pysx",
-            "settings": {
-              "foreground": "#DCDCAA"
-            }
-          },
-          {
-            "scope": "support.constant.property-value.css.pysx",
-            "settings": {
-              "foreground": "#569CD6"
-            }
-          },
-          {
-            "scope": "support.class.component.pysx",
-            "settings": {
-              "foreground": "#2EA043"
-            }
-          },
-          {
-            "scope": "entity.name.tag.pysx",
-            "settings": {
-              "foreground": "#569CD6"
-            }
-          },
-          {
-            "scope": "keyword.control.conditional.pysx",
-            "settings": {
-              "foreground": "#C586C0"
-            }
-          },
-          {
-            "scope": "entity.other.attribute-name.pysx",
-            "settings": {
-              "foreground": "#9CDCFE"
-            }
-          },
-          {
-            "scope": "keyword.operator.assignment.pysx",
-            "settings": {
-              "foreground": "#D4D4D4"
-            }
-          },
-          {
-            "scope": "string.quoted.double.pysx",
-            "settings": {
-              "foreground": "#CE9178"
-            }
-          },
-          {
-            "scope": "punctuation.definition.string.begin.pysx,punctuation.definition.string.end.pysx",
-            "settings": {
-              "foreground": "#CE9178"
-            }
-          },
-          {
-            "scope": "punctuation.definition.tag.begin.pysx,punctuation.definition.tag.end.pysx",
-            "settings": {
-              "foreground": "#808080"
-            }
-          },
-          {
-            "scope": "punctuation.separator.pysx",
-            "settings": {
-              "foreground": "#808080"
-            }
-          },
-          {
-            "scope": "punctuation.section.block.pysx",
-            "settings": {
-              "foreground": "#C586C0"
-            }
-          },
-          {
-            "scope": "punctuation.terminator.pysx",
-            "settings": {
-              "foreground": "#C586C0"
-            }
-          },
-          {
-            "scope": "punctuation.section.embedded.begin.pysx,punctuation.section.embedded.end.pysx",
-            "settings": {
-              "foreground": "#D7BA7D"
-            }
-          }
-        ]
       }
     }
   },

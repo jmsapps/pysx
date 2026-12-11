@@ -149,11 +149,13 @@ exports.run = async function () {
     .includes(decoratedText(token))), "decorations avoid direct literals and Python expressions");
   assert(markup.tokens.some((token) => token.kind === "class" && decoratedText(token) === "panel"),
     "resolved lowercase component in a direct literal receives component coloring");
+  // The packaged artifact is what a user installs, so assert on it rather than the
+  // checkout: a theme reference survives a theme switch, a literal colour does not.
   const componentColor = extension.packageJSON.contributes.colors.find(color => color.id === "pysx.markup.class");
-  const componentRule = extension.packageJSON.contributes.configurationDefaults["editor.tokenColorCustomizations"]
-    .textMateRules.find(rule => rule.scope === "support.class.component.pysx");
-  assert.equal(componentColor.defaults.dark, componentRule.settings.foreground,
-    "component decorations match the uppercase TextMate green");
+  assert.equal(componentColor.defaults.dark, "symbolIcon.classForeground",
+    "component decorations resolve through the theme's class colour");
+  assert(!("editor.tokenColorCustomizations" in extension.packageJSON.contributes.configurationDefaults),
+    "the packaged extension ships no TextMate token colour defaults");
   const cssOffset = SOURCE.indexOf("color: rebeccapurple;", SOURCE.indexOf("shared = t"));
   const cssEnd = cssOffset + "color: rebeccapurple;".length;
   const offsetAt = (position) => document.offsetAt(
@@ -185,6 +187,33 @@ exports.run = async function () {
       token.kind === "class" && decoratedText(token) === "panel");
   }, "unsaved restored alias regains its component decoration");
   await pythonSemantics(document, [["view", "function"], ["label", "parameter", "{label}"]]);
+
+  // Decorations name a theme colour rather than carry one, so a theme switch must
+  // recolour resolved markup in place: same document, same version, same coverage.
+  const decorated = () => {
+    const applied = api.highlighting.applied(document.uri);
+    return applied?.version === document.version
+      ? applied.tokens.map(token => `${token.kind}:${decoratedText(token)}`).sort().join("|")
+      : null;
+  };
+  const beforeTheme = decorated();
+  assert(beforeTheme, "resolved markup decorations before the theme switch");
+  const startingKind = vscode.window.activeColorTheme.kind;
+  await vscode.workspace.getConfiguration("workbench")
+    .update("colorTheme", "Light Modern", vscode.ConfigurationTarget.Global);
+  await until(() => vscode.window.activeColorTheme.kind !== startingKind, "active theme change");
+  assert.equal(vscode.window.activeColorTheme.kind, vscode.ColorThemeKind.Light);
+  assert(vscode.workspace.textDocuments.includes(document), "the document was never reopened");
+  await api.highlighting.refresh(document);
+  assert.equal(decorated(), beforeTheme,
+    "resolved markup keeps every category across the theme switch");
+  await vscode.workspace.getConfiguration("workbench").update("colorCustomizations",
+    { "pysx.markup.class": "#1A7F37" }, vscode.ConfigurationTarget.Global);
+  assert.equal(vscode.workspace.getConfiguration("workbench")
+    .get("colorCustomizations")["pysx.markup.class"], "#1A7F37",
+    "resolved markup stays overridable through its contributed colour id");
+  await api.highlighting.refresh(document);
+  assert.equal(decorated(), beforeTheme, "a colour customisation drops no decoration");
 
   const symbols = await until(async () => {
     const found = await vscode.commands.executeCommand(
@@ -354,7 +383,8 @@ exports.run = async function () {
   fs.unlinkSync(filename);
   process.removeListener("unhandledRejection", onUnhandled);
   console.log(
-    "PYSX EDITOR CASES PASSED: 12 (bundled activation, interpreter selection, " +
-    "Pylance coexistence, markup, symbols, formatting, unsaved edits, serialized restart, " +
-    "crash budget, recovery, startup failure and process teardown)");
+    "PYSX EDITOR CASES PASSED: 13 (bundled activation, interpreter selection, " +
+    "Pylance coexistence, markup, theme switch and colour customisation, symbols, " +
+    "formatting, unsaved edits, serialized restart, crash budget, recovery, " +
+    "startup failure and process teardown)");
 };

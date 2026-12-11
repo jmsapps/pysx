@@ -214,6 +214,20 @@ try {
     if (!existsSync(bare)) throw new Error("bare environment has no interpreter");
   }
   const manifest = JSON.parse(readFileSync(path.join(extension, "package.json"), "utf8"));
+  // The proof extension stands in for the real artifact in this suite, so build and
+  // unpack the shipped VSIX as well: its manifest is what a user actually installs.
+  let packagedManifest = null;
+  if (proof) {
+    const shipped = spawnSync("uv", ["run", "--project", root, "python", "editor/build_vsix.py"],
+      { cwd: root, encoding: "utf8", timeout: 120000 });
+    if (shipped.status !== 0) throw new Error(`shipped VSIX build failed: ${shipped.stderr}`);
+    const shippedRoot = path.join(workspace, "shipped");
+    const extracted = spawnSync("uv", ["run", "--project", root, "python", "-c",
+      "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])",
+      shipped.stdout.trim(), shippedRoot], { cwd: root, encoding: "utf8", timeout: 30000 });
+    if (extracted.status !== 0) throw new Error(`shipped VSIX extraction failed: ${extracted.stderr}`);
+    packagedManifest = path.join(shippedRoot, "extension", "package.json");
+  }
   if (process.env.PYSX_EDITOR_PROBE === "1") {
     console.log(JSON.stringify({ root, interpreter, host: host.version, client: manifest.version, workspace }));
   } else {
@@ -222,6 +236,7 @@ try {
     child = spawn(process.execPath, [fileURLToPath(new URL("launch.mjs", import.meta.url))], {
       cwd: root, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, PYSX_EDITOR_TRACE_FILE: traceFile,
+        PYSX_EDITOR_PACKAGED_MANIFEST: packagedManifest ?? "",
         PYSX_EDITOR_INPUT: JSON.stringify({ executable, extension, workspace,
         root: multiRoot ?? (fixture ? fixture.consumer : consumer), checkout: root, host, suite, application, repository, routingMode: process.env.PYSX_EDITOR_ROUTING_MODE ?? "resident",
         python: fixture?.python ?? interpreter, alternate, bare, pythonExtension, ruffExtension: ["authoring", "template_import_usage", "editor_surface"].includes(suite) ? ruffExtension : null }) },
@@ -248,12 +263,12 @@ try {
       // buffered when "exit" fires.
       child.once("close", (code) => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`editor host exited ${code}: ${output}`)); });
     });
-    const cases = suite === "navigation_latency" ? 4 : suite === "save_latency" ? 6 : suite === "interpreter_routing" ? (process.env.PYSX_EDITOR_ROUTING_MODE === "worker" ? 8 : 17) : suite === "authoring" ? 13 : suite === "client_verify" ? 12 : suite === "editor_surface" ? 12 : suite === "template_import_usage" ? 8 : 3;
+    const cases = suite === "navigation_latency" ? 4 : suite === "save_latency" ? 6 : suite === "interpreter_routing" ? (process.env.PYSX_EDITOR_ROUTING_MODE === "worker" ? 8 : 17) : suite === "authoring" ? 14 : suite === "client_verify" ? 13 : suite === "editor_surface" ? 12 : suite === "template_import_usage" ? 8 : suite === "packaging" ? 4 : 3;
     if (lifecycleFailures.test(output)) throw new Error(`lifecycle failure in host output: ${output}`);
     const findings = inspect(path.join(workspace, "profile", "logs"));
     if (findings.length) throw new Error(`lifecycle failure in host logs:\n${findings.join("\n")}`);
     if (!output.includes(`PYSX EDITOR CASES PASSED: ${cases}`)) throw new Error(`missing host assertions: ${output}`);
-    console.log(output.split("\n").filter((line) => line.startsWith("VSCode ") || line.startsWith("PYSX EDITOR CASES") || line.startsWith("PYSX EDITOR SAVE:") || line.startsWith("PYSX EDITOR PERFORMANCE") || line.startsWith("PYSX EDITOR ROUTING:") || line.startsWith("PYSX NAVIGATION")).join("\n"));
+    console.log(output.split("\n").filter((line) => line.startsWith("VSCode ") || line.startsWith("PYSX EDITOR CASES") || line.startsWith("PYSX EDITOR SAVE:") || line.startsWith("PYSX EDITOR THEME") || line.startsWith("PYSX EDITOR PERFORMANCE") || line.startsWith("PYSX EDITOR ROUTING:") || line.startsWith("PYSX NAVIGATION")).join("\n"));
     successMessage = `EDITOR VERIFICATION PASSED: ${suite} (client ${manifest.version}, Pylance ${host.version}, ${cases} cases)`;
   }
 } catch (error) {

@@ -282,6 +282,93 @@ def app() -> Fragment:
   assert(!vscode.languages.getDiagnostics(handlers.uri).some((item) => rule(item) === "reportUnknownLambdaType" && handlers.getText(item.range).startsWith("_event")), "an inline handler is never reported unknown");
   await vscode.window.showTextDocument(doc);
 
+  // Markup colour comes from the active theme now, so a theme switch must recolour it
+  // in place and a user customisation must reach it. VS Code's token inspector is a
+  // widget with no API, so resolve the same scopes against the host's own bundled
+  // theme files -- the data the inspector reports -- and record what they resolve to.
+  fs.writeFileSync(path.join(root, "themes.py"), `from pysx import Fragment, pysx
+shared = t'section(id="shell"): "text"'
+def themed() -> Fragment:
+    return pysx(t'div(class="row"): "direct"')
+view = pysx(shared)
+`);
+  const themed = await vscode.workspace.openTextDocument(path.join(root, "themes.py"));
+  await vscode.window.showTextDocument(themed);
+  // Worker mode owns direct literals, which TextMate colours and no API can read.
+  // What this surface can observe is that the document keeps its analysis coverage
+  // across the switch; resolved-markup decorations are proven in client_verify.
+  const covered = async () => Boolean(await extension.exports.refresh(themed));
+  await eventually(covered, "themed document analysis coverage");
+
+  const themesDir = path.join(vscode.env.appRoot, "extensions", "theme-defaults", "themes");
+  const loadTheme = (name) => {
+    const definition = JSON.parse(fs.readFileSync(path.join(themesDir, name), "utf8"));
+    return [...(definition.include ? loadTheme(definition.include) : []),
+      ...(definition.tokenColors ?? [])];
+  };
+  const resolveScope = (rules, scope) => {
+    let matched = null;
+    for (const rule of rules) {
+      const scopes = typeof rule.scope === "string" ? rule.scope.split(",") : (rule.scope ?? []);
+      for (const candidate of scopes.map((item) => item.trim()).filter(Boolean)) {
+        if ((scope === candidate || scope.startsWith(candidate + ".")) &&
+            (!matched || candidate.length > matched.scope.length)) {
+          matched = { scope: candidate, foreground: rule.settings?.foreground ?? null };
+        }
+      }
+    }
+    return matched;
+  };
+  const CATEGORIES = {
+    custom: "entity.name.type.class.pysx",
+    native: "keyword.other.pysx",
+    attribute: "variable.other.readwrite.pysx",
+    colon: "punctuation.section.block.pysx",
+  };
+  const observations = {};
+  for (const [label, file] of [["dark", "dark_modern.json"], ["light", "light_modern.json"],
+    ["dark_plus", "dark_plus.json"], ["light_plus", "light_plus.json"]]) {
+    const rules = loadTheme(file);
+    observations[label] = Object.fromEntries(Object.entries(CATEGORIES)
+      .map(([name, scope]) => [name, { scope, resolved: resolveScope(rules, scope) }]));
+    const seen = observations[label];
+    for (const name of ["custom", "native", "attribute"]) {
+      assert(seen[name].resolved?.foreground, `${label}: ${CATEGORIES[name]} resolves to a theme colour`);
+    }
+    assert.notEqual(seen.custom.resolved.foreground, seen.native.resolved.foreground,
+      `${label}: native and custom components stay visually distinct`);
+    assert.equal(seen.colon.resolved, null,
+      `${label}: colons match no rule and fall back to the editor foreground`);
+  }
+  console.log("PYSX EDITOR THEME: " + JSON.stringify(observations));
+
+  // The switch happens while the document stays open: no reload, no settings change.
+  const startedWith = vscode.window.activeColorTheme.kind;
+  await vscode.workspace.getConfiguration("workbench")
+    .update("colorTheme", "Light Modern", vscode.ConfigurationTarget.Global);
+  await eventually(async () => vscode.window.activeColorTheme.kind !== startedWith,
+    "the active colour theme actually changed");
+  assert.equal(vscode.window.activeColorTheme.kind, vscode.ColorThemeKind.Light);
+  assert(vscode.workspace.textDocuments.includes(themed), "the document was never reopened");
+  assert(!themed.isDirty, "the theme switch did not edit the buffer");
+  await eventually(covered, "analysis coverage after the theme switch");
+
+  // Nothing of ours competes with the user now: textMateRules carries only their rule.
+  await vscode.workspace.getConfiguration("editor").update("tokenColorCustomizations",
+    { textMateRules: [{ scope: CATEGORIES.custom, settings: { foreground: "#AA00AA" } }] },
+    vscode.ConfigurationTarget.Global);
+  const customized = vscode.workspace.getConfiguration("editor").get("tokenColorCustomizations");
+  assert.deepEqual(customized.textMateRules,
+    [{ scope: CATEGORIES.custom, settings: { foreground: "#AA00AA" } }],
+    "the user's rule is the only token colour customisation in effect");
+  await vscode.workspace.getConfiguration("workbench").update("colorCustomizations",
+    { "pysx.markup.class": "#1A7F37" }, vscode.ConfigurationTarget.Global);
+  assert.equal(vscode.workspace.getConfiguration("workbench")
+    .get("colorCustomizations")["pysx.markup.class"], "#1A7F37",
+    "resolved markup stays overridable through its contributed colour id");
+  await eventually(covered, "analysis coverage after customisation");
+  await vscode.window.showTextDocument(doc);
+
   if (process.env.PYSX_EDITOR_PERFORMANCE === "1") {
     const checkout = process.env.PYSX_EDITOR_CHECKOUT;
     const result = spawnSync(process.env.PYSX_EDITOR_PYTHON, ["-c",
@@ -333,5 +420,5 @@ def app() -> Fragment:
   // implement is the resident server's own restart.
   assert.equal(await vscode.commands.executeCommand("pysx.restartServer"), false,
     "a genuinely resident-only command reports itself instead of failing");
-  console.log("PYSX EDITOR CASES PASSED: 13 (live buffers, imports, hover, completion, definition, props, stale fixes, cleanup, type recovery, coherent rename, advertised commands, inline handler types, unknown-type handoff)");
+  console.log("PYSX EDITOR CASES PASSED: 14 (live buffers, imports, hover, completion, definition, props, stale fixes, cleanup, type recovery, coherent rename, advertised commands, inline handler types, unknown-type handoff, theme switch and colour customisation)");
 };
