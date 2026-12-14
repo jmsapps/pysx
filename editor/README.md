@@ -14,13 +14,13 @@ Use Python 3.14 or newer. Install the framework in your project's
 Python environment:
 
 ```sh
-python -m pip install 'pysx-framework==0.7.2'
+python -m pip install 'pysx-framework==0.7.3'
 ```
 
 Or, in a uv project:
 
 ```sh
-uv add 'pysx-framework==0.7.2'
+uv add 'pysx-framework==0.7.3'
 ```
 
 The extension automatically installs and manages its editor tools.
@@ -65,8 +65,8 @@ To override the provisioned tools, set `pysx.pythonPath` to an environment that 
 has compatible versions installed. Pyright additionally needs Node.js; if it is missing,
 template diagnostics and highlighting continue to work without it.
 
-For command-line tooling outside VS Code, install `pysx-framework[lsp]==0.7.2`
-for the language server, Pyright and Ruff, or `pysx-framework[dev]==0.7.2` for
+For command-line tooling outside VS Code, install `pysx-framework[lsp]==0.7.3`
+for the language server, Pyright and Ruff, or `pysx-framework[dev]==0.7.3` for
 Ruff alone.
 
 ### Where the extension writes
