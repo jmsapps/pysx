@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import {mkdirSync, writeFileSync} from "node:fs";
+import path from "node:path";
 import playwright from "playwright";
 
 const engine = process.env.PYSX_BROWSER_ENGINE;
@@ -7,10 +9,12 @@ if (process.platform === "darwin") delete process.env.DYLD_LIBRARY_PATH;
 const browser = await playwright[engine].launch();
 const waitText = (page, id, text) => page.waitForFunction(
   ([id, text]) => document.getElementById(id).textContent === text, [id, text]);
+const errors = [];
+let page = null;
+let other = null;
 try {
-  const page = await browser.newPage();
-  const other = await browser.newPage();
-  const errors = [];
+  page = await browser.newPage();
+  other = await browser.newPage();
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
     const original = document.addEventListener;
@@ -147,6 +151,44 @@ try {
   console.log("  ok  conditional edits retain identity and repeated ownership changes keep listener counts bounded");
   await Promise.all([page.close(), other.close()]);
   console.log("FORMS BROWSER PASSED");
+} catch (error) {
+  // A control that stops resolving says nothing by itself. These separate a lost
+  // session, a patch that replaced the subtree, and a control that never rendered.
+  const snapshot = async target => (target ? target.evaluate(() => {
+    const root = document.getElementById("pysx-root");
+    const envelope = window.lastEnvelope ?? {};
+
+    return {
+      url: location.href,
+      connection: root?.dataset.pysxConnection ?? "no-root",
+      attached: root?.dataset.pysxAttached ?? null,
+      socketReadyState: window.liveSocket?.readyState ?? null,
+      controls: [...document.querySelectorAll("[id]")].map(el => el.id),
+      check: (() => {
+        const el = document.getElementById("check");
+
+        return el && {tag: el.tagName, type: el.type, checked: el.checked,
+          disabled: el.disabled, hidden: el.hidden, connected: el.isConnected,
+          binding: el.dataset.pysxBinding ?? null};
+      })(),
+      // Allowlist envelope metadata: ops carry rendered markup and must not be kept.
+      envelope: {t: envelope.t, version: envelope.version, state_rev: envelope.state_rev,
+        base_rev: envelope.base_rev, ops: Array.isArray(envelope.ops) ? envelope.ops.length : null},
+      sentEdits: window.sentEdits?.length ?? null,
+    };
+  }).catch(failure => ({unreadable: failure.message})) : {absent: true});
+  const diagnostic = JSON.stringify({engine, error: error.message, pageErrors: errors,
+    page: await snapshot(page), other: await snapshot(other)});
+  console.error(`PYSX FORMS FAILURE: ${diagnostic}`);
+  if (process.env.PYSX_DEPLOYMENT_LOGS) {
+    try {
+      mkdirSync(process.env.PYSX_DEPLOYMENT_LOGS, {recursive: true});
+      writeFileSync(path.join(process.env.PYSX_DEPLOYMENT_LOGS,
+        `forms-${engine}-${process.pid}-${Date.now()}.json`), diagnostic);
+    } catch (failure) { console.error(`Could not preserve forms diagnostics: ${failure.message}`); }
+  }
+
+  throw error;
 } finally {
   await browser.close();
 }
