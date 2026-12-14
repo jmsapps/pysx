@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Self, cast
 
 from ownership_topology import free_port
 
@@ -124,32 +124,51 @@ class Deployment:
             return error.code, error.read().decode()
 
     def routed(self, worker: str) -> bool:
-        """Whether the proxy itself can reach `worker`, rather than merely being up.
+        """Whether the proxy reaches `worker` itself, not merely some healthy worker.
 
         `/health` is answered by nginx from its own configuration and never opens
         an upstream connection, so it stays 200 through a worker the proxy cannot
-        route to. Only a request carrying the owner hint exercises that upstream,
-        and a proxy with no reachable worker behind it answers 5xx.
+        route to. A request carrying the owner hint does exercise an upstream, but
+        each owner upstream lists the other worker as `backup`: while the named
+        worker is down its traffic is answered by its peer, and a status code
+        alone is satisfied by the wrong worker. Readiness that cannot tell those
+        apart lets a restart look complete while the proxy still has the restarted
+        worker marked down, which is a reconnect refused by a non-owner. The
+        rendered document names the worker that actually served it.
         """
+        status, body = self.public(f"/?owner={worker}")
 
-        return self.public(f"/?owner={worker}")[0] < 500
+        return status < 500 and f'data-pysx-owner="{worker}"' in body
+
+    def readiness(self) -> dict[str, object]:
+        """Each readiness condition separately, so a timeout names the one that failed."""
+        workers = ("worker-a", "worker-b")
+
+        return {
+            "ready": {worker: self.probe(worker)[0] for worker in workers},
+            "health": self.public("/health")[0],
+            "routed": {worker: self.routed(worker) for worker in workers},
+        }
 
     def wait_ready(self) -> None:
         deadline = time.monotonic() + 30
+        last: dict[str, object] | str = "no observation"
 
         while time.monotonic() < deadline:
             try:
+                last = state = self.readiness()
+
                 if (
-                    all(self.probe(worker)[0] == 200 for worker in ("worker-a", "worker-b"))
-                    and self.public("/health")[0] == 200
-                    and all(self.routed(worker) for worker in ("worker-a", "worker-b"))
+                    all(status == 200 for status in cast("dict[str, int]", state["ready"]).values())
+                    and state["health"] == 200
+                    and all(cast("dict[str, bool]", state["routed"]).values())
                 ):
                     return
-            except OSError, RuntimeError, urllib.error.URLError:
-                pass
+            except (OSError, RuntimeError, urllib.error.URLError) as error:
+                last = f"{type(error).__name__}: {error}"
             time.sleep(0.1)
 
-        raise TimeoutError("Linux topology did not become ready")
+        raise TimeoutError(f"Linux topology did not become ready; last observation: {last}")
 
     def __enter__(self) -> Self:
         subprocess.run(

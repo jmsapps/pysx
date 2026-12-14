@@ -65,7 +65,31 @@ try {
   const context = await browser.newContext();
   const page = await context.newPage();
   const errors = [];
+  const sockets = [];
   let stage = "initial-startup";
+  let socketId = 0;
+  page.on("websocket", socket => {
+    const id = ++socketId;
+    const note = (event, detail = {}) => {
+      sockets.push({time: Date.now(), stage, id, event, ...detail});
+      if (sockets.length > 100) sockets.shift();
+    };
+    note("created");
+    socket.on("socketerror", failure => note("error", {error: String(failure)}));
+    socket.on("close", () => note("closed"));
+  });
+  await page.addInitScript(() => {
+    window.watchTrace = [];
+    window.addEventListener("pysx:connection", event => {
+      // retryMs is the decisive field: it separates a client that never retried
+      // from one whose next attempt was scheduled past the assertion's budget.
+      window.watchTrace.push({
+        time: Date.now(), state: event.detail.state, attempt: event.detail.attempt,
+        retryMs: event.detail.retryMs,
+      });
+      if (window.watchTrace.length > 100) window.watchTrace.shift();
+    });
+  });
   page.on("pageerror", error => {
     errors.push(error.message);
     console.error(`WATCH RESTART PAGE ERROR: ${JSON.stringify({
@@ -84,8 +108,29 @@ try {
     })}`);
   });
   const status = async () => (await fetch(base + "/__pysx_dev__/status")).json();
-  const connected = target => target.waitForFunction(() =>
-    document.getElementById("pysx-root")?.dataset.pysxConnection === "connected");
+  // `start()` already proves the server answers HTTP, so a connect timeout is about
+  // what the client did next. Without the socket sequence and the connection-state
+  // transitions, a never-attempted reconnect and a refused one look identical.
+  const connected = async target => {
+    try {
+      return await target.waitForFunction(() =>
+        document.getElementById("pysx-root")?.dataset.pysxConnection === "connected");
+    } catch (error) {
+      const supervisor = running ? running.child.exitCode : "stopped";
+      let serving = null;
+      try { serving = await status(); } catch (failure) { serving = String(failure); }
+      const observed = await target.evaluate(() => ({
+        connection: document.getElementById("pysx-root")?.dataset.pysxConnection ?? "no-root",
+        transitions: window.watchTrace ?? [],
+      })).catch(failure => ({unreadable: String(failure)}));
+      console.error(`WATCH RESTART CONNECT FAILURE: ${JSON.stringify({
+        stage, supervisorExitCode: supervisor, serving, sockets, pageErrors: errors,
+        ...observed,
+      })}`);
+
+      throw error;
+    }
+  };
   const count = (target, value) => target.waitForFunction(value =>
     document.getElementById("durable-count").textContent === String(value), value);
   const startup = [];
